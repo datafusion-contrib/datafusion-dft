@@ -417,3 +417,27 @@ Generate TPC-H data into your configured DB path
 ```sh
 dft generate-tpch
 ```
+
+## Shell Completions
+
+Generate a tab completion script for your shell with `dft completions <shell>`.
+Supported shells are `bash`, `elvish`, `fish`, `powershell`, and `zsh`.
+The generated script includes all subcommands and options enabled in your build.
+
+```sh
+# Bash (add to ~/.bashrc)
+eval "$(dft completions bash)"
+
+# Zsh (add to a directory in $fpath, then reload completions)
+dft completions zsh > ~/.zfunc/_dft
+
+# Fish
+dft completions fish > ~/.config/fish/completions/dft.fish
+
+# PowerShell (add to $PROFILE)
+dft completions powershell | Out-String | Invoke-Expression
+
+# Elvish
+eval (dft completions elvish | slurp)
+```
+

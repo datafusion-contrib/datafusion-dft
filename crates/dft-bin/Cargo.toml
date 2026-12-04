@@ -24,6 +24,7 @@ arrow-flight = { features = [
 ], optional = true, workspace = true }
 axum = { features = ["macros"], optional = true, workspace = true }
 clap.workspace = true
+clap_complete.workspace = true
 color-eyre.workspace = true
 crossterm = { features = ["event-stream"], workspace = true }
 datafusion.workspace = true

@@ -17,6 +17,7 @@
 
 mod basic;
 mod bench;
+mod completions;
 mod config;
 mod stdin;
 mod tpch;

@@ -15,7 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use clap::Parser;
+use clap::{CommandFactory, Parser};
 use color_eyre::Result;
 use datafusion_dft::args::Command;
 #[cfg(any(feature = "flightsql", feature = "http"))]
@@ -36,6 +36,16 @@ fn main() -> Result<()> {
 
     if let Some(format) = cli.print_format_options {
         cli::print_format_options(format);
+        return Ok(());
+    }
+
+    if let Some(Command::Completions { shell }) = cli.command {
+        clap_complete::generate(
+            shell,
+            &mut DftArgs::command(),
+            "dft",
+            &mut std::io::stdout(),
+        );
         return Ok(());
     }
 
