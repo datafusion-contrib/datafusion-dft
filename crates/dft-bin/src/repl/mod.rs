@@ -260,23 +260,26 @@ pub async fn try_run(args: DftArgs, config: AppConfig) -> Result<()> {
     let mut running: Option<Running> = None;
     let mut events = EventStream::new();
     loop {
+        let prompt = if args.flightsql {
+            "flightsql> "
+        } else {
+            "dft> "
+        };
         let status = if let Some(search) = &search {
-            format!(
+            Some(format!(
                 "History search: {} | {}",
                 search.query,
                 history
                     .search(&search.query, search.skip)
                     .unwrap_or_else(|| "No match".into())
                     .replace('\n', " ")
-            )
+            ))
         } else if running.is_some() {
-            "Executing. Ctrl+C: cancel".into()
-        } else if args.flightsql {
-            "flightsql>".into()
+            Some("Executing. Ctrl+C: cancel".into())
         } else {
-            "dft>".into()
+            None
         };
-        terminal.draw(&editor, &status)?;
+        terminal.draw(&editor, prompt, status.as_deref())?;
         tokio::select! {
             output = async { running.as_mut().unwrap().output.recv().await }, if running.is_some() => {
                 match output {

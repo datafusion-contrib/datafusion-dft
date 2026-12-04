@@ -30,7 +30,7 @@ use ratatui::{
     style::Style,
     text::Span,
     widgets::{Paragraph, Widget},
-    Terminal, TerminalOptions, Viewport,
+    Frame, Terminal, TerminalOptions, Viewport,
 };
 use ratatui_textarea::TextArea;
 
@@ -60,12 +60,14 @@ impl InlineTerminal {
         Ok(inline)
     }
 
-    pub fn draw(&mut self, editor: &TextArea<'_>, status: &str) -> Result<()> {
+    pub fn draw(
+        &mut self,
+        editor: &TextArea<'_>,
+        prompt: &str,
+        status: Option<&str>,
+    ) -> Result<()> {
         self.terminal.draw(|frame| {
-            let [status_area, input_area] =
-                Layout::vertical([Constraint::Length(1), Constraint::Min(1)]).areas(frame.area());
-            frame.render_widget(Paragraph::new(status), status_area);
-            frame.render_widget(editor, input_area);
+            render_frame(frame, editor, prompt, status);
         })?;
         Ok(())
     }
@@ -101,6 +103,33 @@ impl Drop for InlineTerminal {
     }
 }
 
+// Render the prompt on the same row as the editor. Use a top status row when
+// a status message is active or the terminal is too narrow for inline input.
+fn render_frame(frame: &mut Frame<'_>, editor: &TextArea<'_>, prompt: &str, status: Option<&str>) {
+    let area = frame.area();
+    if let Some(status) = status {
+        let [status_area, input_area] =
+            Layout::vertical([Constraint::Length(1), Constraint::Min(1)]).areas(area);
+        frame.render_widget(Paragraph::new(status), status_area);
+        frame.render_widget(editor, input_area);
+        return;
+    }
+
+    let prompt_width = Span::raw(prompt).width();
+    if usize::from(area.width) > prompt_width {
+        let [prompt_area, input_area] =
+            Layout::horizontal([Constraint::Length(prompt_width as u16), Constraint::Min(1)])
+                .areas(area);
+        frame.render_widget(Paragraph::new(prompt), prompt_area);
+        frame.render_widget(editor, input_area);
+    } else {
+        let [prompt_area, input_area] =
+            Layout::vertical([Constraint::Length(1), Constraint::Min(1)]).areas(area);
+        frame.render_widget(Paragraph::new(prompt), prompt_area);
+        frame.render_widget(editor, input_area);
+    }
+}
+
 // Wrap at grapheme boundaries so wide results remain present in scrollback.
 fn wrap_line(line: &str, width: usize) -> Vec<String> {
     let span = Span::raw(line);
@@ -123,6 +152,77 @@ fn wrap_line(line: &str, width: usize) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ratatui::{backend::TestBackend, buffer::Buffer, style::Modifier};
+    use ratatui_textarea::CursorMove;
+
+    fn draw_buffer(
+        width: u16,
+        height: u16,
+        editor: &TextArea<'_>,
+        prompt: &str,
+        status: Option<&str>,
+    ) -> Buffer {
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        terminal
+            .draw(|frame| render_frame(frame, editor, prompt, status))
+            .unwrap();
+        terminal.backend().buffer().clone()
+    }
+
+    fn row_text(buffer: &Buffer, row: u16) -> String {
+        (0..buffer.area.width)
+            .map(|col| buffer[(col, row)].symbol())
+            .collect()
+    }
+
+    #[test]
+    fn renders_cursor_on_same_line_as_prompt() {
+        let editor = TextArea::default();
+        let buffer = draw_buffer(40, 5, &editor, "flightsql> ", None);
+
+        assert!(row_text(&buffer, 0).starts_with("flightsql> "));
+        assert!(buffer[(11, 0)].modifier.contains(Modifier::REVERSED));
+        assert!(!buffer[(0, 1)].modifier.contains(Modifier::REVERSED));
+    }
+
+    #[test]
+    fn aligns_multiline_input_beside_prompt() {
+        let mut editor = TextArea::new(vec!["SELECT 1".into(), "FROM t".into()]);
+        editor.move_cursor(CursorMove::Bottom);
+        editor.move_cursor(CursorMove::End);
+
+        let buffer = draw_buffer(40, 5, &editor, "dft> ", None);
+
+        assert!(row_text(&buffer, 0).starts_with("dft> SELECT 1"));
+        assert!(row_text(&buffer, 1).starts_with("     FROM t"));
+        assert!(buffer[(11, 1)].modifier.contains(Modifier::REVERSED));
+    }
+
+    #[test]
+    fn renders_status_above_editor() {
+        let editor = TextArea::default();
+        let buffer = draw_buffer(40, 5, &editor, "dft> ", Some("Executing. Ctrl+C: cancel"));
+
+        assert!(row_text(&buffer, 0).starts_with("Executing. Ctrl+C: cancel"));
+        assert!(buffer[(0, 1)].modifier.contains(Modifier::REVERSED));
+    }
+
+    #[test]
+    fn falls_back_to_vertical_layout_when_terminal_is_narrow() {
+        let editor = TextArea::default();
+        let buffer = draw_buffer(8, 5, &editor, "flightsql> ", None);
+
+        assert!(row_text(&buffer, 0).starts_with("flightsq"));
+        assert!(buffer[(0, 1)].modifier.contains(Modifier::REVERSED));
+    }
+
+    #[test]
+    fn renders_cursor_at_origin_with_empty_prompt() {
+        let editor = TextArea::default();
+        let buffer = draw_buffer(20, 5, &editor, "", None);
+
+        assert!(buffer[(0, 0)].modifier.contains(Modifier::REVERSED));
+    }
 
     #[test]
     fn wraps_wide_results_without_losing_unicode() {
