@@ -25,6 +25,21 @@ inputs:
 runs:
   using: "composite"
   steps:
+    # A build with no cache can fill the runner disk. Remove unused
+    # preinstalled toolchains and make the debug info smaller.
+    - name: Free disk space
+      shell: bash
+      run: |
+        # Jobs in a container (for example, clippy) do not have sudo and
+        # cannot see the host toolchains. Skip the removal for them.
+        if command -v sudo &> /dev/null; then
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/swift
+          df -h /
+        fi
+        echo "CARGO_INCREMENTAL=0" >> "$GITHUB_ENV"
+        echo "CARGO_PROFILE_DEV_DEBUG=line-tables-only" >> "$GITHUB_ENV"
+        echo "CARGO_PROFILE_TEST_DEBUG=line-tables-only" >> "$GITHUB_ENV"
     - name: Setup Rust toolchain
       shell: bash
       run: |
