@@ -706,6 +706,7 @@ async fn test_get_catalogs() {
 | table_catalog |
 +---------------+
 | datafusion    |
+| test          |
 +---------------+"#;
 
     assert.stdout(contains_str(expected));
