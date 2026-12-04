@@ -24,6 +24,7 @@ axum = "0.7.9"
 base64 = "0.22.1"
 bytes = "1"
 clap = { features = ["derive"], version = "4.5.27" }
+clap_complete = "4.5"
 color-eyre = "0.6.3"
 criterion = "0.5.1"
 crossterm = "0.29"

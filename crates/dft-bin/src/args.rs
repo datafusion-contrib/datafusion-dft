@@ -18,7 +18,8 @@
 //! Command line argument parsing: [`DftArgs`]
 
 use crate::config::get_data_dir;
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{Parser, Subcommand, ValueEnum, ValueHint};
+use clap_complete::Shell;
 use http::{HeaderName, HeaderValue};
 #[cfg(any(feature = "http", feature = "flightsql"))]
 use std::net::SocketAddr;
@@ -45,7 +46,8 @@ pub struct DftArgs {
         long,
         num_args = 0..,
         help = "Execute commands from file(s), then exit",
-        value_parser(parse_valid_file)
+        value_parser(parse_valid_file),
+        value_hint = ValueHint::FilePath
     )]
     pub files: Vec<PathBuf>,
 
@@ -58,7 +60,12 @@ pub struct DftArgs {
     )]
     pub commands: Vec<String>,
 
-    #[clap(long, global = true, help = "Path to the configuration file")]
+    #[clap(
+        long,
+        global = true,
+        help = "Path to the configuration file",
+        value_hint = ValueHint::FilePath
+    )]
     pub config: Option<String>,
 
     #[clap(
@@ -120,7 +127,11 @@ pub struct DftArgs {
     #[clap(long, help = "Run the provided query before running the benchmark")]
     pub run_before: Option<String>,
 
-    #[clap(long, help = "Save the benchmark results to a file")]
+    #[clap(
+        long,
+        help = "Save the benchmark results to a file",
+        value_hint = ValueHint::FilePath
+    )]
     pub save: Option<PathBuf>,
 
     #[clap(long, help = "Append the benchmark results to an existing file")]
@@ -132,7 +143,11 @@ pub struct DftArgs {
     #[clap(long, help = "Run benchmark iterations concurrently/in parallel")]
     pub concurrent: bool,
 
-    #[clap(long, help = "Connection URL to query. Only used for FlightSQL")]
+    #[clap(
+        long,
+        help = "Connection URL to query. Only used for FlightSQL",
+        value_hint = ValueHint::Url
+    )]
     pub url: Option<String>,
 
     #[clap(
@@ -145,7 +160,8 @@ pub struct DftArgs {
 
     #[clap(
         long,
-        help = "Path to file containing Flight SQL headers. Supports simple format ('Name: Value') and curl config format ('header = Name: Value' or '-H \"Name: Value\"'). Only used for FlightSQL"
+        help = "Path to file containing Flight SQL headers. Supports simple format ('Name: Value') and curl config format ('header = Name: Value' or '-H \"Name: Value\"'). Only used for FlightSQL",
+        value_hint = ValueHint::FilePath
     )]
     pub headers_file: Option<PathBuf>,
 
@@ -165,7 +181,8 @@ pub struct DftArgs {
     #[clap(
         long,
         short,
-        help = "Path to save output to. Type is inferred from file suffix"
+        help = "Path to save output to. Type is inferred from file suffix",
+        value_hint = ValueHint::FilePath
     )]
     pub output: Option<PathBuf>,
 
@@ -286,7 +303,7 @@ pub enum Command {
     /// Start a HTTP server
     #[cfg(feature = "http")]
     ServeHttp {
-        #[clap(short, long)]
+        #[clap(short, long, value_hint = ValueHint::FilePath)]
         config: Option<String>,
         #[clap(long, help = "Set the port to be used for server")]
         addr: Option<SocketAddr>,
@@ -304,7 +321,7 @@ pub enum Command {
     #[cfg(feature = "flightsql")]
     #[command(name = "serve-flightsql")]
     ServeFlightSql {
-        #[clap(short, long)]
+        #[clap(short, long, value_hint = ValueHint::FilePath)]
         config: Option<String>,
         #[clap(long, help = "Set the port to be used for server")]
         addr: Option<SocketAddr>,
@@ -316,6 +333,12 @@ pub enum Command {
         scale_factor: f64,
         #[clap(long, default_value = "parquet")]
         format: TpchFormat,
+    },
+    /// Generate shell completion scripts
+    Completions {
+        /// Target shell for completion script generation
+        #[arg(value_enum)]
+        shell: Shell,
     },
 }
 
