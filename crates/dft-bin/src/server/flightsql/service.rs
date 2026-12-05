@@ -256,7 +256,9 @@ impl FlightSqlService for FlightSqlServiceImpl {
         counter!("requests", "endpoint" => "get_flight_info_catalogs").increment(1);
         let start = Timestamp::now();
         let request_id = uuid::Uuid::new_v4();
-        let query = "SELECT DISTINCT table_catalog FROM information_schema.tables".to_string();
+        let query =
+            "SELECT DISTINCT table_catalog FROM information_schema.tables ORDER BY table_catalog"
+                .to_string();
         let res = self.create_flight_info(query, request_id, request).await;
 
         // TODO: Move recording to after response is sent to not impact response latency
