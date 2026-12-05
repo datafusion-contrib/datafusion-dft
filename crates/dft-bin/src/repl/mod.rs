@@ -35,9 +35,9 @@ use tokio::{sync::mpsc, task::JoinHandle};
 
 use crate::{
     args::DftArgs,
-    cli::create_execution,
+    cli::create_execution_with_customizer,
     config::{get_data_dir, AppConfig},
-    execution::AppExecution,
+    execution::{AppExecution, ExecutionCustomizer},
 };
 use history::History;
 use input::split_statements;
@@ -237,8 +237,26 @@ struct Search {
 }
 
 pub async fn try_run(args: DftArgs, config: AppConfig) -> Result<()> {
+    try_run_with_customizer(args, config, &ExecutionCustomizer::default()).await
+}
+
+pub(crate) async fn try_run_with_customizer(
+    args: DftArgs,
+    config: AppConfig,
+    customizer: &ExecutionCustomizer,
+) -> Result<()> {
     validate_args(&args)?;
-    let execution = create_execution(&args, &config, false).await?;
+    let execution = create_execution_with_customizer(&args, &config, false, customizer).await?;
+    run_with_execution(args, config, execution).await
+}
+
+/// Run the inline SQL REPL using a caller-constructed [`AppExecution`].
+pub async fn run_with_execution(
+    args: DftArgs,
+    config: AppConfig,
+    execution: AppExecution,
+) -> Result<()> {
+    validate_args(&args)?;
     if args.run_ddl {
         execution.execution_ctx().execute_ddl().await;
     }
@@ -464,9 +482,10 @@ mod tests {
 
     #[tokio::test]
     async fn retains_local_session_and_stops_after_error() {
-        let execution = create_execution(&DftArgs::default(), &AppConfig::default(), false)
-            .await
-            .unwrap();
+        let execution =
+            crate::cli::create_execution(&DftArgs::default(), &AppConfig::default(), false)
+                .await
+                .unwrap();
         let (sender, mut receiver) = mpsc::channel(32);
         run_statements(
             execution.clone(),

@@ -39,17 +39,18 @@ mod vortex;
 pub use builder::DftSessionStateBuilder;
 
 #[async_trait::async_trait]
-pub trait Extension: Debug {
+pub trait Extension: Debug + Send + Sync {
     /// Registers this extension with the DataFusion [`SessionStateBuilder`]
     async fn register(
         &self,
         _config: ExecutionConfig,
         _builder: &mut DftSessionStateBuilder,
-    ) -> Result<()>;
+    ) -> Result<()> {
+        Ok(())
+    }
 
-    // Registers this extension after the SessionContext has been created
-    // (this is to match the historic way many extensions were registered)
-    // TODO file a ticket upstream to use the builder pattern
+    /// Registers this extension after the [`SessionContext`] has been created
+    /// (for UDFs, UDTFs, UDAFs, UDWFs, tables, and additional catalogs).
     fn register_on_ctx(&self, _config: &ExecutionConfig, _ctx: &mut SessionContext) -> Result<()> {
         Ok(())
     }

@@ -21,6 +21,7 @@ pub mod config;
 pub mod db;
 pub mod execution;
 pub mod repl;
+pub mod runner;
 #[cfg(any(feature = "flightsql", feature = "http"))]
 pub mod server;
 #[cfg(feature = "tui")]
@@ -29,5 +30,10 @@ pub mod test_utils;
 pub mod tpch;
 #[cfg(feature = "tui")]
 pub mod tui;
+
+pub use datafusion_app::async_trait;
+pub use datafusion_app::config::ExecutionConfig;
+pub use datafusion_app::extensions::{DftSessionStateBuilder, Extension};
+pub use runner::DftRunner;
 
 pub const APP_NAME: &str = "dft";
