@@ -19,12 +19,9 @@ pub mod service;
 
 use crate::args::{Command, DftArgs};
 use crate::config::AppConfig;
-use crate::db::register_db;
-use crate::execution::AppExecution;
+use crate::execution::{AppExecution, ExecutionCustomizer};
 use color_eyre::{eyre::eyre, Result};
 use datafusion_app::config::merge_configs;
-use datafusion_app::extensions::DftSessionStateBuilder;
-use datafusion_app::local::ExecutionContext;
 use log::info;
 use service::FlightSqlServiceImpl;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -177,21 +174,22 @@ impl FlightSqlApp {
 }
 
 pub async fn try_run(cli: DftArgs, config: AppConfig) -> Result<()> {
+    try_run_with_customizer(cli, config, &ExecutionCustomizer::default()).await
+}
+
+pub(crate) async fn try_run_with_customizer(
+    cli: DftArgs,
+    config: AppConfig,
+    customizer: &ExecutionCustomizer,
+) -> Result<()> {
     let merged_exec_config = merge_configs(
         config.shared.clone(),
         config.flightsql_server.execution.clone(),
     );
-    let session_state_builder = DftSessionStateBuilder::try_new(Some(merged_exec_config.clone()))?
-        .with_extensions()
-        .await?;
-    let session_state = session_state_builder.build()?;
     // FlightSQL Server mode: start a FlightSQL server
-    let execution_ctx = ExecutionContext::try_new(
-        &merged_exec_config,
-        session_state,
-        crate::APP_NAME,
-        env!("CARGO_PKG_VERSION"),
-    )?;
+    let execution_ctx = customizer
+        .build_execution_ctx(&merged_exec_config, &config)
+        .await?;
     if cli.run_ddl {
         execution_ctx.execute_ddl().await;
     }
@@ -229,7 +227,6 @@ pub async fn try_run(cli: DftArgs, config: AppConfig) -> Result<()> {
             config.flightsql_server.server_metrics_addr,
         )
     };
-    register_db(app_execution.session_ctx(), &config.db).await?;
     let app = FlightSqlApp::try_new(app_execution, &config, addr, metrics_addr).await?;
     app.run().await;
     Ok(())

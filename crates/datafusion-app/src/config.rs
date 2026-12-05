@@ -82,7 +82,32 @@ pub fn merge_configs(shared: ExecutionConfig, priority: ExecutionConfig) -> Exec
         merged.net.geoip_db_path = Some(geoip_db_path)
     }
 
+    for (key, value) in priority.extensions {
+        match merged.extensions.get_mut(&key) {
+            Some(existing) => merge_toml_value(existing, value),
+            None => {
+                merged.extensions.insert(key, value);
+            }
+        }
+    }
+
     merged
+}
+
+fn merge_toml_value(base: &mut toml::Value, overlay: toml::Value) {
+    match (base, overlay) {
+        (toml::Value::Table(base_table), toml::Value::Table(overlay_table)) => {
+            for (k, v) in overlay_table {
+                match base_table.get_mut(&k) {
+                    Some(existing) => merge_toml_value(existing, v),
+                    None => {
+                        base_table.insert(k, v);
+                    }
+                }
+            }
+        }
+        (base_slot, overlay_val) => *base_slot = overlay_val,
+    }
 }
 
 /// Configuration for the `net` feature
@@ -129,6 +154,24 @@ pub struct ExecutionConfig {
     #[cfg(feature = "observability")]
     #[serde(default)]
     pub observability: ObservabilityConfig,
+    /// Arbitrary configuration tables for custom downstream extensions.
+    /// Unknown keys under `[shared]` or mode-specific execution sections are
+    /// captured here and can be deserialized via [`Self::extension_config`].
+    #[serde(flatten, default)]
+    pub extensions: HashMap<String, toml::Value>,
+}
+
+impl ExecutionConfig {
+    /// Deserialize a custom extension's configuration table by key, if present.
+    pub fn extension_config<T: serde::de::DeserializeOwned>(
+        &self,
+        key: &str,
+    ) -> color_eyre::Result<Option<T>> {
+        match self.extensions.get(key) {
+            Some(value) => Ok(Some(value.clone().try_into()?)),
+            None => Ok(None),
+        }
+    }
 }
 
 impl Default for ExecutionConfig {
@@ -152,6 +195,7 @@ impl Default for ExecutionConfig {
             catalog: default_catalog(),
             #[cfg(feature = "observability")]
             observability: default_observability(),
+            extensions: HashMap::new(),
         }
     }
 }
@@ -562,4 +606,52 @@ fn default_tokio_metrics_enabled() -> bool {
 #[cfg(feature = "observability")]
 fn default_tokio_metrics_interval_secs() -> u64 {
     10
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Debug, Deserialize, PartialEq)]
+    struct CustomExtConfig {
+        endpoint: String,
+        timeout_secs: u64,
+    }
+
+    #[test]
+    fn execution_config_captures_and_merges_custom_extensions() {
+        let shared: ExecutionConfig = toml::from_str(
+            r#"
+            [my_ext]
+            endpoint = "https://shared.example.com"
+            timeout_secs = 30
+            "#,
+        )
+        .unwrap();
+
+        let priority: ExecutionConfig = toml::from_str(
+            r#"
+            [my_ext]
+            timeout_secs = 5
+            "#,
+        )
+        .unwrap();
+
+        let merged = merge_configs(shared, priority);
+        let ext_cfg: CustomExtConfig = merged
+            .extension_config("my_ext")
+            .unwrap()
+            .expect("my_ext config should exist");
+        assert_eq!(
+            ext_cfg,
+            CustomExtConfig {
+                endpoint: "https://shared.example.com".to_string(),
+                timeout_secs: 5,
+            }
+        );
+        assert!(merged
+            .extension_config::<CustomExtConfig>("missing")
+            .unwrap()
+            .is_none());
+    }
 }

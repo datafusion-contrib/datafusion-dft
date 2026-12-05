@@ -2606,6 +2606,7 @@ dependencies = [
  "tokio-metrics",
  "tokio-stream",
  "tokio-tungstenite",
+ "toml",
  "tonic",
  "url",
  "vortex-datafusion",

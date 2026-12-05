@@ -33,6 +33,7 @@ pub mod tables;
 #[cfg(feature = "udfs-wasm")]
 pub mod wasm;
 
+pub use async_trait::async_trait;
 pub use stats::{collect_plan_io_stats, ExecutionStats};
 
 use datafusion::execution::SendableRecordBatchStream;

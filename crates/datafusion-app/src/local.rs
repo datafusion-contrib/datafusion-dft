@@ -28,6 +28,7 @@ use log::{debug, error, info};
 
 use crate::catalog::create_app_catalog;
 use crate::config::ExecutionConfig;
+use crate::extensions::{enabled_extensions, Extension};
 use crate::{ExecOptions, ExecResult};
 use color_eyre::eyre::{self, Result};
 use datafusion::common::Result as DFResult;
@@ -264,6 +265,10 @@ impl ExecutionContext {
         let catalog = create_app_catalog(config, app_name, app_version)?;
         session_ctx.register_catalog(&config.catalog.name, catalog);
 
+        for extension in enabled_extensions() {
+            extension.register_on_ctx(config, &mut session_ctx)?;
+        }
+
         let ctx = {
             #[cfg(feature = "observability")]
             {
@@ -337,6 +342,19 @@ impl ExecutionContext {
     /// Return the inner DataFusion [`SessionContext`]
     pub fn session_ctx(&self) -> &SessionContext {
         &self.session_ctx
+    }
+
+    /// Return a mutable reference to the inner DataFusion [`SessionContext`]
+    pub fn session_ctx_mut(&mut self) -> &mut SessionContext {
+        &mut self.session_ctx
+    }
+
+    /// Run [`Extension::register_on_ctx`] for each extension against this context
+    pub fn register_extensions(&mut self, extensions: &[Arc<dyn Extension>]) -> Result<()> {
+        for extension in extensions {
+            extension.register_on_ctx(&self.config, &mut self.session_ctx)?;
+        }
+        Ok(())
     }
 
     /// Return the inner [`DedicatedExecutor`]

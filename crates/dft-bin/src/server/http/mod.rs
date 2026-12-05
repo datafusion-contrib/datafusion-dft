@@ -23,14 +23,11 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use crate::{
     args::{Command, DftArgs},
     config::AppConfig,
-    db::register_db,
-    execution::AppExecution,
+    execution::{AppExecution, ExecutionCustomizer},
 };
 use axum::Router;
 use color_eyre::Result;
-use datafusion_app::{
-    config::merge_configs, extensions::DftSessionStateBuilder, local::ExecutionContext,
-};
+use datafusion_app::config::merge_configs;
 use router::create_router;
 use tokio::{net::TcpListener, signal};
 use tracing::{debug, info};
@@ -113,18 +110,19 @@ impl HttpApp {
 }
 
 pub async fn try_run(cli: DftArgs, config: AppConfig) -> Result<()> {
+    try_run_with_customizer(cli, config, &ExecutionCustomizer::default()).await
+}
+
+pub(crate) async fn try_run_with_customizer(
+    cli: DftArgs,
+    config: AppConfig,
+    customizer: &ExecutionCustomizer,
+) -> Result<()> {
     let merged_exec_config =
         merge_configs(config.shared.clone(), config.http_server.execution.clone());
-    let session_state_builder = DftSessionStateBuilder::try_new(Some(merged_exec_config.clone()))?
-        .with_extensions()
+    let execution_ctx = customizer
+        .build_execution_ctx(&merged_exec_config, &config)
         .await?;
-    let session_state = session_state_builder.build()?;
-    let execution_ctx = ExecutionContext::try_new(
-        &merged_exec_config,
-        session_state,
-        crate::APP_NAME,
-        env!("CARGO_PKG_VERSION"),
-    )?;
     if cli.run_ddl {
         execution_ctx.execute_ddl().await;
     }
@@ -194,7 +192,6 @@ pub async fn try_run(cli: DftArgs, config: AppConfig) -> Result<()> {
             config.http_server.server_metrics_addr,
         )
     };
-    register_db(app_execution.session_ctx(), &config.db).await?;
     let app = HttpApp::try_new(app_execution, config.clone(), addr, metrics_addr).await?;
     app.run().await;
 

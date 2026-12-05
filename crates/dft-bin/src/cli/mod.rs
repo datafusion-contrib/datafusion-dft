@@ -21,10 +21,9 @@ mod progress;
 mod vortex_write_options;
 
 use crate::config::AppConfig;
-use crate::db::register_db;
 use crate::{
     args::{DftArgs, Format},
-    execution::AppExecution,
+    execution::{AppExecution, ExecutionCustomizer},
 };
 use color_eyre::eyre::eyre;
 use color_eyre::Result;
@@ -39,8 +38,6 @@ use datafusion::common::{
 };
 use datafusion::sql::parser::DFParser;
 use datafusion_app::config::merge_configs;
-use datafusion_app::extensions::DftSessionStateBuilder;
-use datafusion_app::local::ExecutionContext;
 use datafusion_app::local_benchmarks::LocalBenchmarkStats;
 use futures::{Stream, StreamExt};
 use log::info;
@@ -1349,10 +1346,19 @@ fn is_output_format_option(format: Format, key: &str) -> bool {
 
 /// Build the execution state shared by batch CLI and inline REPL modes.
 /// REPL connections are opened lazily so the connection policy applies to every statement.
-pub(crate) async fn create_execution(
+pub async fn create_execution(
     cli: &DftArgs,
     config: &AppConfig,
     connect: bool,
+) -> Result<AppExecution> {
+    create_execution_with_customizer(cli, config, connect, &ExecutionCustomizer::default()).await
+}
+
+pub(crate) async fn create_execution_with_customizer(
+    cli: &DftArgs,
+    config: &AppConfig,
+    connect: bool,
+    customizer: &ExecutionCustomizer,
 ) -> Result<AppExecution> {
     #[cfg(not(feature = "flightsql"))]
     {
@@ -1362,12 +1368,7 @@ pub(crate) async fn create_execution(
         }
     }
     let merged = merge_configs(config.shared.clone(), config.cli.execution.clone());
-    let state = DftSessionStateBuilder::try_new(Some(merged.clone()))?
-        .with_extensions()
-        .await?
-        .build()?;
-    let ctx =
-        ExecutionContext::try_new(&merged, state, crate::APP_NAME, env!("CARGO_PKG_VERSION"))?;
+    let ctx = customizer.build_execution_ctx(&merged, config).await?;
     #[allow(unused_mut)]
     let mut execution = AppExecution::new(ctx);
     #[cfg(feature = "flightsql")]
@@ -1395,12 +1396,19 @@ pub(crate) async fn create_execution(
         }
         execution.with_flightsql_ctx(ctx);
     }
-    register_db(execution.session_ctx(), &config.db).await?;
     Ok(execution)
 }
 
 pub async fn try_run(cli: DftArgs, config: AppConfig) -> Result<()> {
-    let execution = create_execution(&cli, &config, true).await?;
+    try_run_with_customizer(cli, config, &ExecutionCustomizer::default()).await
+}
+
+pub(crate) async fn try_run_with_customizer(
+    cli: DftArgs,
+    config: AppConfig,
+    customizer: &ExecutionCustomizer,
+) -> Result<()> {
+    let execution = create_execution_with_customizer(&cli, &config, true, customizer).await?;
     CliApp::new(execution, cli)
         .execute_files_or_commands()
         .await

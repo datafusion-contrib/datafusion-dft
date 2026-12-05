@@ -158,6 +158,28 @@ impl DftSessionStateBuilder {
             .map_err(|e| eyre::eyre!("Failed to register extension: {e}"))
     }
 
+    pub async fn with_extension(
+        mut self,
+        extension: Arc<dyn Extension>,
+    ) -> color_eyre::Result<Self> {
+        let execution_config = self.execution_config.clone();
+        self.register_extension(execution_config.unwrap_or_default(), extension)
+            .await?;
+        Ok(self)
+    }
+
+    pub async fn with_additional_extensions(
+        mut self,
+        extensions: &[Arc<dyn Extension>],
+    ) -> color_eyre::Result<Self> {
+        for extension in extensions {
+            let execution_config = self.execution_config.clone();
+            self.register_extension(execution_config.unwrap_or_default(), Arc::clone(extension))
+                .await?;
+        }
+        Ok(self)
+    }
+
     pub async fn with_extensions(mut self) -> color_eyre::Result<Self> {
         let extensions = enabled_extensions();
 

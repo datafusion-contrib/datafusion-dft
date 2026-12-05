@@ -17,11 +17,69 @@
 
 pub use datafusion_app::{collect_plan_io_stats, ExecutionStats};
 
+use crate::config::AppConfig;
+use crate::db::register_db;
 use color_eyre::Result;
 use datafusion::prelude::*;
+use datafusion_app::config::ExecutionConfig;
+use datafusion_app::extensions::{DftSessionStateBuilder, Extension};
 #[cfg(feature = "flightsql")]
 use datafusion_app::flightsql::{FlightSQLClient, FlightSQLContext};
 use datafusion_app::{local::ExecutionContext, ExecOptions, ExecResult};
+use std::sync::Arc;
+
+/// Callback invoked after the [`SessionContext`] and built-in/custom extensions
+/// have been initialized, allowing downstream wrappers to register UDFs, UDTFs,
+/// tables, or catalogs directly against the session.
+pub type SessionHook = Arc<dyn Fn(&mut SessionContext, &AppConfig) -> Result<()> + Send + Sync>;
+
+/// Customizes how `dft` builds its [`ExecutionContext`] across all modes
+/// (CLI, REPL, TUI, FlightSQL server, and HTTP server).
+#[derive(Clone)]
+pub struct ExecutionCustomizer {
+    pub(crate) app_name: String,
+    pub(crate) extensions: Vec<Arc<dyn Extension>>,
+    pub(crate) session_hooks: Vec<SessionHook>,
+}
+
+impl Default for ExecutionCustomizer {
+    fn default() -> Self {
+        Self {
+            app_name: crate::APP_NAME.to_string(),
+            extensions: Vec::new(),
+            session_hooks: Vec::new(),
+        }
+    }
+}
+
+impl ExecutionCustomizer {
+    /// Build a local [`ExecutionContext`] with all built-in extensions, custom
+    /// [`Extension`] implementations, database catalog, and session hooks applied.
+    pub async fn build_execution_ctx(
+        &self,
+        exec_config: &ExecutionConfig,
+        app_config: &AppConfig,
+    ) -> Result<ExecutionContext> {
+        let session_state = DftSessionStateBuilder::try_new(Some(exec_config.clone()))?
+            .with_extensions()
+            .await?
+            .with_additional_extensions(&self.extensions)
+            .await?
+            .build()?;
+        let mut execution_ctx = ExecutionContext::try_new(
+            exec_config,
+            session_state,
+            &self.app_name,
+            env!("CARGO_PKG_VERSION"),
+        )?;
+        execution_ctx.register_extensions(&self.extensions)?;
+        register_db(execution_ctx.session_ctx(), &app_config.db).await?;
+        for hook in &self.session_hooks {
+            hook(execution_ctx.session_ctx_mut(), app_config)?;
+        }
+        Ok(execution_ctx)
+    }
+}
 
 /// Provides all core execution functionality for execution queries from either a local
 /// `SessionContext` or a remote `FlightSQL` service
