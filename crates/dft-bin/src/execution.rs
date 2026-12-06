@@ -34,7 +34,7 @@ use std::sync::Arc;
 pub type SessionHook = Arc<dyn Fn(&mut SessionContext, &AppConfig) -> Result<()> + Send + Sync>;
 
 /// Customizes how `dft` builds its [`ExecutionContext`] across all modes
-/// (CLI, REPL, TUI, FlightSQL server, and HTTP server).
+/// (CLI, REPL, FlightSQL server, and HTTP server).
 #[derive(Clone)]
 pub(crate) struct ExecutionCustomizer {
     pub(crate) app_name: String,

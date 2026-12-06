@@ -16,7 +16,7 @@
 // under the License.
 
 //! `datafusion-dft` (`dft`): a batteries-included, extensible Apache DataFusion
-//! application suite providing CLI, inline REPL, TUI, FlightSQL server, and HTTP
+//! application suite providing CLI, inline REPL, FlightSQL server, and HTTP
 //! server interfaces.
 //!
 //! # Extending `dft`
@@ -48,14 +48,9 @@ pub mod repl;
 pub mod runner;
 #[cfg(any(feature = "flightsql", feature = "http"))]
 pub mod server;
-#[cfg(feature = "tui")]
-#[doc(hidden)]
-pub mod telemetry;
 #[doc(hidden)]
 pub mod test_utils;
 pub mod tpch;
-#[cfg(feature = "tui")]
-pub mod tui;
 
 pub use args::DftArgs;
 pub use config::AppConfig;

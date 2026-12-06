@@ -137,54 +137,6 @@ jobs:
       - name: Run CLI tests
         run: |
           cargo test cli_cases
-  test-tui:
-    name: App / TUI
-    runs-on: ubuntu-latest
-    services:
-      rustfs:
-        image: rustfs/rustfs:latest
-        ports:
-          - 9000:9000
-        env:
-          RUSTFS_ACCESS_KEY: LSIAQAAAAAAVNCBMPNSG
-          RUSTFS_SECRET_KEY: "5555555555555555555555555555555555555555"
-    strategy:
-      matrix:
-        arch: [amd64]
-    steps:
-      - uses: actions/checkout@v3
-      - name: Cache Cargo registry and git
-        uses: actions/cache@v4
-        with:
-          path: /home/runner/.cargo
-          key: cargo-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            cargo-${{ runner.os }}-
-      - name: Cache Rust target directory
-        uses: actions/cache@v4
-        with:
-          path: target
-          key: target-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}-${{ hashFiles('**/Cargo.toml') }}
-          restore-keys: |
-            target-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}-
-            target-${{ runner.os }}-
-      - name: Setup Rust Toolchain
-        uses: ./.github/actions/setup-rust
-      - name: Wait for RustFS
-        run: timeout 60 bash -c 'until nc -z localhost 9000; do sleep 2; done'
-      - name: Setup S3 buckets
-        env:
-          AWS_ACCESS_KEY_ID: LSIAQAAAAAAVNCBMPNSG
-          AWS_SECRET_ACCESS_KEY: "5555555555555555555555555555555555555555"
-          AWS_DEFAULT_REGION: us-east-1
-        run: |
-          aws --endpoint-url http://localhost:9000 s3 mb s3://test
-          aws --endpoint-url http://localhost:9000 s3 cp data/aggregate_test_100.csv s3://test/
-          aws --endpoint-url http://localhost:9000 s3 mb s3://tpch-db
-          echo "Test Execution complete!"
-      - name: Run TUI tests
-        run: |
-          cargo test --features=tui tui_cases
 
   test-s3:
     name: Extension / S3

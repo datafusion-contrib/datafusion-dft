@@ -4,7 +4,7 @@
 
 1. **Default values** built into the application
 2. **Shared configuration** applied to all interfaces
-3. **App-specific configuration** for each interface (TUI, CLI, etc.)
+3. **App-specific configuration** for each interface (CLI, FlightSQL server, HTTP server, etc.)
 
 The final configuration for each interface is a merge of these three layers, with app-specific settings taking precedence over shared settings.
 
@@ -15,13 +15,9 @@ The final configuration for each interface is a merge of these three layers, wit
 [shared]
 # ...shared settings...
 
-# CLI-specific settings
+# CLI-specific settings (also used by the inline REPL)
 [cli]
 # ...CLI settings...
-
-# TUI-specific settings
-[tui]
-# ...TUI settings...
 
 # FlightSQL client settings
 [flightsql_client]
@@ -54,7 +50,7 @@ Overrides are applied on top of the config file (creating any missing sections),
 
 ## Execution Config
 
-The execution config is where you can define query execution properties for each app (so the below would each expect to be in a relevant app section like `shared`, `tui`, `cli`, or `flightsql_server` (The FlightSQL client doesnt actually execute so doesnt have an execution config).  You can configure the `ObjectStore`s that you want to use in your queries and path of a DDL file that you want to run on startup.
+The execution config defines query execution properties for each app (such as `shared`, `cli`, `flightsql_server`, or `http_server`; the FlightSQL client does not execute queries locally and has no execution config). You can configure `ObjectStore`s and the path of a DDL file to run with `--run-ddl`.
 
 ### S3 Object Store Configuration
 
@@ -173,34 +169,6 @@ With the `net` feature enabled, the MaxMind-format (`.mmdb`) database used by th
 geoip_db_path = "/path/to/GeoLite2-City.mmdb"
 ```
 
-The batch size for query execution can be configured based on the app being used (TUI, CLI, or FlightSQL Server). For the TUI it defaults to 100, which may slow down queries, because a Record Batch is used as a unit of pagination and too many rows can cause the TUI to hang. For the CLI and FlightSQL Server, the default is 8092.
-
-```toml
-[execution]
-cli_batch_size = 8092
-tui_batch_size = 100
-flightsql_server_batch_size = 8092
-```
-
-## Display Config
-
-The display config is where you can define the frame rate of the TUI.
-
-```toml
-[tui.display]
-frame_rate = 60
-```
-
-## Interaction Config
-
-The interaction config is where mouse and paste behavior can be defined.  This is not currently implemented.
-
-```toml
-[tui.interaction]
-mouse = true
-paste = true
-```
-
 ## FlightSQL Config
 
 The FlightSQL config is where you can define the connection URL for the FlightSQL client & server.
@@ -233,17 +201,6 @@ max_encoding_message_size = 16777216 # 16MB
 connection_url = "http://localhost:50051"
 max_decoding_message_size = 16777216 # 16MB
 max_encoding_message_size = 16777216 # 16MB
-```
-
-## Editor Config
-
-The editor config is where you can set your preferred editor settings.
-
-Currently only syntax highlighting is supported.  It is experimental because currently the regex that is used to determine keywords only works in simple cases.
-
-```toml
-[tui.editor]
-experimental_syntax_highlighting = true
 ```
 
 ## Custom Extension Config

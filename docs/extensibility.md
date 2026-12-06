@@ -1,6 +1,6 @@
 # Extending `dft`
 
-`datafusion-dft` can be used as a library to build a custom binary that inherits all of `dft`'s interfaces (CLI, inline REPL, TUI, FlightSQL server, HTTP server, benchmarking, and shell completions) while registering your own DataFusion extensions.
+`datafusion-dft` can be used as a library to build a custom binary that inherits all of `dft`'s interfaces (CLI, inline REPL, FlightSQL server, HTTP server, benchmarking, and shell completions) while registering your own DataFusion extensions.
 
 Use this pattern when you want private or domain-specific catalogs, table providers, object stores, file formats, UDFs/UDTFs, or optimizer rules without forking the `dft` repository.
 
@@ -11,7 +11,7 @@ Add `datafusion-dft` to your `Cargo.toml` and enable the features you want:
 ```toml
 [dependencies]
 color-eyre = "0.6"
-datafusion-dft = { version = "0.4", features = ["tui", "s3", "flightsql", "http"] }
+datafusion-dft = { version = "0.4", features = ["s3", "flightsql", "http"] }
 serde = { version = "1", features = ["derive"] }
 ```
 
@@ -117,7 +117,7 @@ Session hooks run after built-in extensions, custom `Extension` implementations,
 Unknown TOML tables in `config.toml` are preserved on both `ExecutionConfig` and `AppConfig` so extensions can define their own configuration schema:
 
 ```toml
-# Shared across CLI, REPL, TUI, and servers (can be overridden per mode)
+# Shared across CLI, REPL, and servers (can be overridden per mode)
 [shared.my_ext]
 catalog_name = "internal"
 timeout_secs = 30
@@ -187,10 +187,9 @@ Extensions registered on `DftRunner` are applied across all execution paths:
 | Mode | `Extension` (`register` + `register_on_ctx`) | `with_session_hook` |
 |------|----------------------------------------------|---------------------|
 | CLI (`-c`, `-f`, `--bench`) | Yes | Yes |
-| Inline REPL (`--repl`) | Yes | Yes |
-| TUI (`tui` feature) | Yes | Yes |
+| Inline REPL (`dft` / `--repl`) | Yes | Yes |
 | FlightSQL Server (`serve-flightsql`) | Yes | Yes |
 | HTTP Server (`serve-http`) | Yes | Yes |
 | TPC-H Generator (`generate-tpch`) | Yes (object stores / builders) | No |
 
-If you want to embed an individual interface directly rather than using `DftRunner::run`, call `DftRunner::build_execution_ctx` to build a configured `ExecutionContext`, wrap it in `AppExecution::new`, and pass it to `cli::CliApp::new`, `repl::run_with_execution`, `tui::App::new`, `server::flightsql::FlightSqlApp::try_new`, or `server::http::HttpApp::try_new`.
+If you want to embed an individual interface directly rather than using `DftRunner::run`, call `DftRunner::build_execution_ctx` to build a configured `ExecutionContext`, wrap it in `AppExecution::new`, and pass it to `cli::CliApp::new`, `repl::run_with_execution`, `server::flightsql::FlightSqlApp::try_new`, or `server::http::HttpApp::try_new`.

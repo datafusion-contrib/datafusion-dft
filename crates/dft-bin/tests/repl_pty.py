@@ -113,11 +113,11 @@ class Session:
             os.close(self.fd)
 
 
-def run(binary, test_default):
+def run(binary):
     with tempfile.TemporaryDirectory(prefix="dft-repl-") as path:
         directory = Path(path)
         (directory / "config.toml").write_text(f'[db]\npath = "{directory.as_uri()}/"\n')
-        session = Session(binary, directory, [] if test_default else ["--repl"])
+        session = Session(binary, directory, [])
         try:
             session.submit("CREATE VIEW repl_values AS SELECT 42 AS answer;")
             session.expect("Elapsed:")
@@ -176,4 +176,4 @@ def run(binary, test_default):
 
 
 if __name__ == "__main__":
-    run(sys.argv[1], "--default-repl" in sys.argv[2:])
+    run(sys.argv[1])
