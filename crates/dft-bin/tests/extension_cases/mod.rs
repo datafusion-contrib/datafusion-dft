@@ -21,8 +21,6 @@
 mod auth_basic;
 #[cfg(feature = "flightsql")]
 mod auth_bearer;
-#[cfg(feature = "clickhouse")]
-mod clickhouse;
 #[cfg(feature = "deltalake")]
 mod deltalake;
 #[cfg(feature = "flightsql")]
@@ -33,8 +31,6 @@ mod functions_arrow;
 mod functions_json;
 #[cfg(feature = "huggingface")]
 mod huggingface;
-#[cfg(feature = "mongodb")]
-mod mongodb;
 #[cfg(feature = "net")]
 mod net;
 #[cfg(feature = "functions-rocksdb")]

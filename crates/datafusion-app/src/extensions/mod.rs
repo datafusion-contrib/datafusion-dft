@@ -23,14 +23,10 @@ use datafusion::prelude::SessionContext;
 use std::{fmt::Debug, sync::Arc};
 
 mod builder;
-#[cfg(feature = "clickhouse")]
-mod clickhouse;
 #[cfg(feature = "deltalake")]
 mod deltalake;
 #[cfg(feature = "huggingface")]
 mod huggingface;
-#[cfg(feature = "mongodb")]
-mod mongodb;
 #[cfg(feature = "s3")]
 mod s3;
 #[cfg(feature = "vortex")]
@@ -73,9 +69,5 @@ pub fn enabled_extensions() -> Vec<Arc<dyn Extension>> {
         Arc::new(huggingface::HuggingFaceExtension::new()),
         #[cfg(feature = "vortex")]
         Arc::new(vortex::VortexExtension::new()),
-        #[cfg(feature = "clickhouse")]
-        Arc::new(clickhouse::ClickHouseExtension::new()),
-        #[cfg(feature = "mongodb")]
-        Arc::new(mongodb::MongoDbExtension::new()),
     ]
 }
