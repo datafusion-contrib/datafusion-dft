@@ -6,7 +6,7 @@
 
 - **Data Source Integration**: Query files from S3, local filesystems, or HuggingFace datasets
 - **Table Format Support**: Native support for Delta Lake and Vortex
-- **Extensibility**: UDFs defined in WASM
+- **Extensibility**: WASM UDFs and a Rust `DftRunner` / `Extension` API for building custom `dft` binaries
 - **Helper Functions**: Built-in functions for JSON and Parquet data processing
 
 The project offers five complementary interfaces:
@@ -210,3 +210,4 @@ LOCATION 's3://bucket/delta_table';
 | **FlightSQL Server** | [FlightSQL Guide](docs/flightsql_server.md) |
 | **HTTP Server** | [HTTP Guide](docs/http_server.md) |
 | **Configuration Options** | [Config Reference](docs/config.md) |
+| **Extensibility** | [Extensibility Guide](docs/extensibility.md) |
