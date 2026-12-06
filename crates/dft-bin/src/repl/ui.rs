@@ -22,7 +22,7 @@ use crossterm::{
     cursor,
     event::{DisableBracketedPaste, EnableBracketedPaste},
     execute,
-    terminal::{disable_raw_mode, enable_raw_mode},
+    terminal::{disable_raw_mode, enable_raw_mode, Clear, ClearType},
 };
 use ratatui::{
     backend::CrosstermBackend,
@@ -88,18 +88,25 @@ impl InlineTerminal {
     }
 }
 
+fn cleanup_inline_viewport<W: Write>(writer: &mut W, row: u16) -> std::io::Result<()> {
+    // Move to the start of the inline viewport and clear downward directly.
+    // Do not call `Terminal::clear()`, because it queries cursor position via
+    // `ESC [ 6 n` and races with `EventStream::drop`, leaving an unread
+    // `ESC [ row ; col R` reply in stdin for the shell.
+    execute!(
+        writer,
+        cursor::MoveTo(0, row),
+        Clear(ClearType::FromCursorDown),
+        DisableBracketedPaste,
+        cursor::Show
+    )
+}
+
 impl Drop for InlineTerminal {
     fn drop(&mut self) {
-        let _ = self.terminal.clear();
         let row = self.terminal.get_frame().area().y;
-        let _ = self.terminal.set_cursor_position((0, row));
-        let _ = execute!(
-            self.terminal.backend_mut(),
-            DisableBracketedPaste,
-            cursor::Show
-        );
+        let _ = cleanup_inline_viewport(self.terminal.backend_mut(), row);
         let _ = disable_raw_mode();
-        let _ = writeln!(self.terminal.backend_mut());
     }
 }
 
@@ -231,5 +238,20 @@ mod tests {
         assert_eq!(lines.concat(), text);
         assert_eq!(lines, ["ab界", "e\u{301}xy"]);
         assert_eq!(wrap_line("", 80), [""]);
+    }
+
+    #[test]
+    fn cleanup_clears_viewport_without_cursor_query() {
+        for (row, expected_move) in [(0u16, "\x1b[1;1H"), (67u16, "\x1b[68;1H")] {
+            let mut out = Vec::new();
+            cleanup_inline_viewport(&mut out, row).unwrap();
+            let seq = String::from_utf8(out).unwrap();
+
+            assert!(seq.contains(expected_move), "seq: {seq:?}");
+            assert!(seq.contains("\x1b[J"), "seq: {seq:?}");
+            assert!(seq.contains("\x1b[?2004l"), "seq: {seq:?}");
+            assert!(seq.contains("\x1b[?25h"), "seq: {seq:?}");
+            assert!(!seq.contains("\x1b[6n"), "unexpected DSR query in {seq:?}");
+        }
     }
 }
