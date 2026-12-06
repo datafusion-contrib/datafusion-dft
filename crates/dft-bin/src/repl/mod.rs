@@ -189,7 +189,7 @@ async fn local_stream(
     }
 }
 
-/// Validate both explicit REPL mode and the no-TUI default before initializing state.
+/// Validate REPL arguments before initializing state.
 fn validate_args(args: &DftArgs) -> Result<()> {
     if args.command.is_some()
         || !args.commands.is_empty()

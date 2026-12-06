@@ -19,7 +19,7 @@
 //!
 //! This crate provides [`local::ExecutionContext`], [`DftSessionStateBuilder`],
 //! [`Extension`], configuration types, benchmarking, and optional FlightSQL
-//! client support, independent of any CLI/TUI/server frontend.
+//! client support, independent of any CLI/REPL/server frontend.
 
 pub mod catalog;
 pub mod config;

@@ -1,6 +1,6 @@
 # CLI Guide
 
-`dft` also provides a scriptable Command Line Interface (CLI) for executing queries directly from files or the command line. It can connect to the same DataFusion engine behind the TUI, or optionally run your queries against a FlightSQL server.
+`dft` provides a scriptable Command Line Interface (CLI) for executing queries directly from files or the command line. It uses the same DataFusion engine as the REPL and servers, or optionally runs queries against a FlightSQL server.
 
 ## Basic Usage
 
@@ -14,9 +14,7 @@ dft -c "SELECT 1+2"
 
 ## Persistent SQL prompt
 
-Run `dft --repl` to start the inline SQL prompt.
-Without the `tui` feature, `dft` starts this prompt automatically.
-With the `tui` feature, `dft` continues to start the full TUI.
+Run `dft` (or `dft --repl`) to start the inline SQL prompt.
 
 ```sh
 # Local DataFusion session

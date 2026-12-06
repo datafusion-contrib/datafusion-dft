@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-`dft` (datafusion-dft) is a batteries-included suite of DataFusion applications providing four interfaces: TUI, CLI, FlightSQL Server, and HTTP Server. All interfaces share a common execution engine built on Apache DataFusion and Apache Arrow.
+`dft` (datafusion-dft) is a batteries-included suite of DataFusion applications providing four interfaces: CLI, inline REPL, FlightSQL Server, and HTTP Server. All interfaces share a common execution engine built on Apache DataFusion and Apache Arrow.
 
 ## Building and Running
 
@@ -14,14 +14,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 # Build the project (default features: functions-parquet, s3)
 cargo build
 
-# Build with TUI support
-cargo build --features=tui
-
 # Build with all features
 cargo build --all-features
 
-# Run the TUI (requires tui feature)
-cargo run --features=tui
+# Run the inline SQL REPL
+cargo run
 
 # Run CLI with a query
 cargo run -- -c "SELECT 1 + 2"
@@ -93,11 +90,8 @@ Tests are organized by feature and component:
 # Run core database tests
 cargo test db
 
-# Run CLI tests
+# Run CLI and REPL tests
 cargo test cli_cases
-
-# Run TUI tests (requires tui feature)
-cargo test --features=tui tui_cases
 
 # Run feature-specific tests
 cargo test --features=flightsql extension_cases::flightsql -- --test-threads=1
@@ -154,10 +148,11 @@ taplo format --check
 
 The project is organized as a workspace with multiple crates:
 
-- **Root crate (`datafusion-dft`)**: Main binary and application logic
-  - `src/main.rs` - Entry point that routes to TUI, CLI, or servers
-  - `src/tui/` - TUI implementation using ratatui
+- **Binary crate (`crates/dft-bin` / `datafusion-dft`)**: Main binary and application logic
+  - `src/main.rs` - Entry point
+  - `src/runner.rs` - Routes to CLI, inline REPL, or servers
   - `src/cli/` - CLI implementation
+  - `src/repl/` - Inline SQL REPL implementation
   - `src/server/` - HTTP and FlightSQL server implementations
   - `src/config.rs` - Configuration management
   - `src/args.rs` - Command-line argument parsing
@@ -197,15 +192,6 @@ The `ExecutionContext` (in `crates/datafusion-app/src/local.rs`) is the core abs
 - Query execution and statistics collection
 - Observability integration
 
-#### TUI Architecture
-The TUI (in `src/tui/`) follows a state-based architecture:
-- `src/tui/state/` - Application state management with tab-specific state
-- `src/tui/ui/` - Rendering logic separated from state
-- `src/tui/handlers/` - Event handling
-- `src/tui/execution.rs` - Async query execution
-
-Built with ratatui and crossterm.
-
 #### Server Implementations
 - **FlightSQL**: `src/server/flightsql/` - Arrow Flight SQL protocol server
 - **HTTP**: `src/server/http/` - REST API using Axum
@@ -216,7 +202,6 @@ Both servers share the same `ExecutionContext` from `datafusion-app`.
 
 The project uses extensive feature flags to keep binary size manageable:
 
-- `tui` - Terminal user interface (ratatui-based)
 - `s3` - S3 object store integration (default)
 - `functions-parquet` - Parquet-specific functions (default)
 - `functions-arrow` - Arrow IPC file inspection functions
@@ -245,7 +230,7 @@ use datafusion_app::flightsql;
 
 Configuration files use TOML and are located in `~/.config/dft/`. Key config files:
 - Main config: `~/.config/dft/config.toml`
-- DDL file: `~/.config/dft/ddl.sql` (auto-loaded by TUI)
+- DDL file: `~/.config/dft/ddl.sql` (loaded with `--run-ddl`)
 
 See `src/config.rs` and `crates/datafusion-app/src/config.rs` for configuration structure.
 
@@ -267,7 +252,7 @@ The main runtime in `src/main.rs` uses a single-threaded Tokio runtime optimized
 
 ### Testing Against LocalStack
 
-Some tests (S3, TUI, CLI, Delta Lake + S3) require LocalStack for S3 testing. The CI workflow shows the setup:
+Some tests (S3, CLI, Delta Lake + S3) require LocalStack for S3 testing. The CI workflow shows the setup:
 
 ```bash
 # Start LocalStack
@@ -313,15 +298,6 @@ Criterion benchmarks are available in `crates/datafusion-app/benches/`.
 1. Implement in `crates/datafusion-app/src/tables/`
 2. Register in catalog creation (`src/catalog/`)
 3. Add integration tests
-
-### Working with the TUI
-
-The TUI uses a tab-based interface. Each tab has:
-- State struct in `src/tui/state/tabs/`
-- UI rendering in `src/tui/ui/tabs/`
-- Event handlers in `src/tui/handlers/`
-
-When modifying TUI code, ensure proper separation between state management and rendering.
 
 ## Important Notes
 

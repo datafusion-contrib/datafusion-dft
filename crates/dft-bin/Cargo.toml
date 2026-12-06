@@ -34,7 +34,6 @@ futures.workspace = true
 http.workspace = true
 http-body.workspace = true
 indicatif.workspace = true
-itertools.workspace = true
 jiff = { optional = true, workspace = true }
 lazy_static.workspace = true
 log.workspace = true
@@ -45,16 +44,14 @@ parquet.workspace = true
 pin-project-lite.workspace = true
 prost.workspace = true
 ratatui = { features = ["scrolling-regions"], workspace = true }
-ratatui-textarea = { features = ["search"], workspace = true }
+ratatui-textarea.workspace = true
 serde.workspace = true
-strum.workspace = true
 tokio = { features = [
   "process",
   "rt-multi-thread",
   "signal",
 ], workspace = true }
 tokio-stream = { features = ["net"], workspace = true }
-tokio-util.workspace = true
 toml.workspace = true
 tonic = { optional = true, workspace = true }
 tower.workspace = true
@@ -67,9 +64,6 @@ tpchgen.workspace = true
 tpchgen-arrow.workspace = true
 tracing = { features = ["log"], workspace = true }
 tracing-subscriber = { features = ["env-filter"], workspace = true }
-tui-logger = { features = [
-  "tracing-support",
-], optional = true, workspace = true }
 url.workspace = true
 uuid = { optional = true, workspace = true }
 vortex = { optional = true, workspace = true }
@@ -133,7 +127,6 @@ http = [
 huggingface = ["datafusion-app/huggingface"]
 net = ["datafusion-app/net"]
 s3 = ["datafusion-app/s3"]
-tui = ["dep:tui-logger"]
 udfs-wasm = ["datafusion-app/udfs-wasm"]
 vortex = [
   "datafusion-app/vortex",

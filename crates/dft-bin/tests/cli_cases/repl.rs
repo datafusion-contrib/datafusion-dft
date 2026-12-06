@@ -38,7 +38,6 @@ fn repl_rejects_subcommands_before_execution() {
         .stderr(contains("cannot be combined with a subcommand"));
 }
 
-#[cfg(not(feature = "tui"))]
 #[test]
 fn default_repl_rejects_batch_only_options() {
     Command::cargo_bin("dft")
@@ -56,9 +55,6 @@ fn repl_terminal_session() {
     command
         .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/repl_pty.py"))
         .arg(assert_cmd::cargo::cargo_bin("dft"));
-    if !cfg!(feature = "tui") {
-        command.arg("--default-repl");
-    }
     let output = command
         .output()
         .expect("Python 3 is required for PTY tests");

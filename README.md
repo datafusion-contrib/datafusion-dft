@@ -9,15 +9,14 @@
 - **Extensibility**: WASM UDFs and a Rust `DftRunner` / `Extension` API for building custom `dft` binaries
 - **Helper Functions**: Built-in functions for JSON and Parquet data processing
 
-The project offers five complementary interfaces:
+The project offers four complementary interfaces:
 
-1. **Text User Interface (TUI)**: An interactive SQL IDE with real-time query analysis, benchmarking, and catalog exploration (requires `tui` feature)
-2. **Inline SQL prompt (REPL)**: A persistent SQL editor with terminal scrollback, local execution, and optional FlightSQL connections
-3. **Command Line Interface (CLI)**: A scriptable engine for executing queries from files or command line
-4. **FlightSQL Server**: A standards-compliant SQL interface for programmatic access (requires `flightsql` feature)
-5. **HTTP Server**: A REST API for SQL queries and catalog exploration (requires `http` feature)
+1. **Inline SQL prompt (REPL)**: A persistent SQL editor with terminal scrollback, local execution, and optional FlightSQL connections
+2. **Command Line Interface (CLI)**: A scriptable engine for executing queries from files or command line
+3. **FlightSQL Server**: A standards-compliant SQL interface for programmatic access (requires `flightsql` feature)
+4. **HTTP Server**: A REST API for SQL queries and catalog exploration (requires `http` feature)
 
-All interfaces share the same execution engine, allowing you to develop locally with the TUI and then seamlessly deploy with the server implementations.
+All interfaces share the same execution engine, allowing you to develop locally with the REPL and CLI and deploy with the server implementations.
 
 `dft` builds upon [`datafusion-cli`](https://datafusion.apache.org/user-guide/cli/overview.html) with enhanced interactivity, additional integrations, and ready-to-use server implementations.
 
@@ -27,13 +26,10 @@ All interfaces share the same execution engine, allowing you to develop locally 
 
 #### From crates.io (Recommended)
 ```sh
-# Core CLI and server interfaces
+# Core CLI and inline SQL prompt (default features: functions-parquet, s3)
 cargo install datafusion-dft
 
-# With TUI interface
-cargo install datafusion-dft --features=tui
-
-# For full functionality with all features (including TUI)
+# For full functionality with all features
 cargo install datafusion-dft --all-features
 ```
 
@@ -44,12 +40,6 @@ Common feature combinations:
 ```sh
 # Core with S3 support
 cargo install datafusion-dft --features=s3
-
-# With TUI interface
-cargo install datafusion-dft --features=tui
-
-# TUI with S3 and data lake formats
-cargo install datafusion-dft --features=tui,s3,deltalake
 
 # Data lake formats
 cargo install datafusion-dft --features=deltalake
@@ -81,15 +71,15 @@ cargo install datafusion-dft --features=udfs-wasm
 
 See the [Features documentation](docs/features.md) for all available features.
 
-**Note**: The TUI (Text User Interface) is optional and requires the `tui` feature flag. The CLI and inline SQL prompt are always available. Servers require their corresponding feature flags.
+**Note**: The CLI and inline SQL prompt are always available. Servers require their corresponding feature flags (`flightsql`, `http`).
 
 ### Running the apps
 
 ```sh
-# Interactive prompt, or full TUI when built with the `tui` feature
+# Interactive inline SQL prompt (REPL)
 dft
 
-# Inline SQL prompt in any build
+# Explicit flag for the inline SQL prompt
 dft --repl
 
 # Inline FlightSQL prompt (requires `flightsql` feature)
@@ -191,8 +181,7 @@ LOCATION 's3://bucket/delta_table';
 
 #### Loading DDL
 
-- **TUI** (requires `tui` feature): DDL is automatically loaded at startup
-- **CLI**: Add `--run-ddl` flag to execute DDL before your query
+- **CLI and REPL**: Add `--run-ddl` flag to execute DDL before your query or session
 - **Custom Path**: Configure a custom DDL path in your config file
   ```toml
   [execution]
@@ -205,8 +194,7 @@ LOCATION 's3://bucket/delta_table';
 |---------|---------------|
 | **Core Features** | [Features Guide](docs/features.md) |
 | **Database** | [Database Guide](docs/db.md) |
-| **TUI Interface** | [TUI Guide](docs/tui.md) |
-| **CLI Usage** | [CLI Guide](docs/cli.md) |
+| **CLI and REPL Usage** | [CLI Guide](docs/cli.md) |
 | **FlightSQL Server** | [FlightSQL Guide](docs/flightsql_server.md) |
 | **HTTP Server** | [HTTP Guide](docs/http_server.md) |
 | **Configuration Options** | [Config Reference](docs/config.md) |

@@ -70,19 +70,6 @@ pub struct CliConfig {
     pub execution: ExecutionConfig,
 }
 
-#[cfg(feature = "tui")]
-#[derive(Clone, Debug, Default, Deserialize)]
-pub struct TuiConfig {
-    #[serde(default = "default_execution_config")]
-    pub execution: ExecutionConfig,
-    #[serde(default = "default_display_config")]
-    pub display: DisplayConfig,
-    #[serde(default = "default_interaction_config")]
-    pub interaction: InteractionConfig,
-    #[serde(default = "default_editor_config")]
-    pub editor: EditorConfig,
-}
-
 #[cfg(feature = "flightsql")]
 #[derive(Clone, Debug, Deserialize)]
 pub struct FlightSQLServerConfig {
@@ -207,9 +194,6 @@ pub struct AppConfig {
     pub shared: ExecutionConfig,
     #[serde(default)]
     pub cli: CliConfig,
-    #[cfg(feature = "tui")]
-    #[serde(default)]
-    pub tui: TuiConfig,
     #[cfg(feature = "flightsql")]
     #[serde(default)]
     pub flightsql_client: FlightSQLClientConfig,
@@ -245,16 +229,6 @@ fn default_execution_config() -> ExecutionConfig {
     ExecutionConfig::default()
 }
 
-#[cfg(feature = "tui")]
-fn default_display_config() -> DisplayConfig {
-    DisplayConfig::default()
-}
-
-#[cfg(feature = "tui")]
-fn default_interaction_config() -> InteractionConfig {
-    InteractionConfig::default()
-}
-
 #[derive(Debug, Clone, Deserialize)]
 pub struct DbConfig {
     #[serde(default = "default_db_path")]
@@ -287,47 +261,9 @@ fn default_db_path() -> Url {
     Url::parse(&with_schema).unwrap()
 }
 
-#[cfg(feature = "tui")]
-#[derive(Clone, Debug, Deserialize)]
-pub struct DisplayConfig {
-    #[serde(default = "default_frame_rate")]
-    pub frame_rate: f64,
-}
-
-#[cfg(feature = "tui")]
-fn default_frame_rate() -> f64 {
-    30.0
-}
-
-#[cfg(feature = "tui")]
-impl Default for DisplayConfig {
-    fn default() -> Self {
-        Self { frame_rate: 30.0 }
-    }
-}
-
 #[cfg(feature = "flightsql")]
 fn default_benchmark_iterations() -> usize {
     10
-}
-
-#[cfg(feature = "tui")]
-#[derive(Clone, Debug, Default, Deserialize)]
-pub struct InteractionConfig {
-    #[serde(default = "default_mouse")]
-    pub mouse: bool,
-    #[serde(default = "default_paste")]
-    pub paste: bool,
-}
-
-#[cfg(feature = "tui")]
-fn default_mouse() -> bool {
-    false
-}
-
-#[cfg(feature = "tui")]
-fn default_paste() -> bool {
-    false
 }
 
 #[cfg(any(feature = "flightsql", feature = "http"))]
@@ -343,17 +279,6 @@ fn default_headers() -> HashMap<String, String> {
 #[cfg(any(feature = "flightsql", feature = "http"))]
 fn default_server_metrics_addr() -> SocketAddr {
     SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)), 9000)
-}
-
-#[cfg(feature = "tui")]
-#[derive(Clone, Debug, Default, Deserialize)]
-pub struct EditorConfig {
-    pub experimental_syntax_highlighting: bool,
-}
-
-#[cfg(feature = "tui")]
-fn default_editor_config() -> EditorConfig {
-    EditorConfig::default()
 }
 
 #[cfg(any(feature = "flightsql", feature = "http"))]
@@ -451,5 +376,34 @@ fn parse_override_value(raw: &str) -> toml::Value {
         toml::Value::Float(f)
     } else {
         toml::Value::String(raw.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ignores_legacy_tui_config_section() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(
+            &path,
+            r#"
+            [cli.execution]
+            benchmark_iterations = 7
+
+            [tui.display]
+            frame_rate = 60.0
+
+            [tui.editor]
+            experimental_syntax_highlighting = true
+            "#,
+        )
+        .unwrap();
+
+        let cfg = create_config(path, &[]);
+        assert_eq!(cfg.cli.execution.benchmark_iterations, 7);
+        assert!(cfg.extensions.contains_key("tui"));
     }
 }

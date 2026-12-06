@@ -33,12 +33,10 @@ use crate::config::{create_config, AppConfig};
 use crate::execution::ExecutionCustomizer;
 #[cfg(any(feature = "flightsql", feature = "http"))]
 use crate::server;
-#[cfg(feature = "tui")]
-use crate::tui;
 use crate::{cli, repl, tpch};
 
 /// Extensible entrypoint for running `dft` across all supported interfaces
-/// (CLI, inline REPL, TUI, FlightSQL server, and HTTP server).
+/// (CLI, inline REPL, FlightSQL server, and HTTP server).
 ///
 /// Downstream crates can embed the full `dft` binary experience while adding
 /// custom DataFusion extensions, UDFs/UDTFs, catalogs, or object stores:
@@ -79,7 +77,7 @@ impl DftRunner {
     }
 
     /// Register a custom [`Extension`] that will be applied in every execution mode
-    /// (CLI, REPL, TUI, FlightSQL server, and HTTP server).
+    /// (CLI, REPL, FlightSQL server, and HTTP server).
     pub fn with_extension(mut self, extension: Arc<dyn Extension>) -> Self {
         self.customizer.extensions.push(extension);
         self
@@ -248,11 +246,8 @@ impl DftRunner {
 
         if !cli.files.is_empty() || !cli.commands.is_empty() {
             cli::try_run_with_customizer(cli, cfg, &self.customizer).await?;
-        } else if cli.repl || !cfg!(feature = "tui") {
-            repl::try_run_with_customizer(cli, cfg, &self.customizer).await?;
         } else {
-            #[cfg(feature = "tui")]
-            tui::try_run_with_customizer(cli, cfg, &self.customizer).await?;
+            repl::try_run_with_customizer(cli, cfg, &self.customizer).await?;
         }
 
         Ok(())

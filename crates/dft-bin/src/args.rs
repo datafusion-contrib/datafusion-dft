@@ -26,13 +26,13 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 const LONG_ABOUT: &str = "
-dft - DataFusion TUI
+dft - Batteries-included DataFusion
 
-CLI and terminal UI data analysis tool using Apache DataFusion as query
+CLI and interactive SQL REPL tool using Apache DataFusion as the query
 execution engine.
 
-dft provides a rich terminal UI as well as a broad array of pre-integrated
-data sources and formats for querying and analyzing data.
+dft provides a CLI, an inline SQL REPL, and optional server interfaces with
+pre-integrated data sources and formats for querying and analyzing data.
 
 Environment Variables
 RUST_LOG { trace | debug | info | error }: Standard rust logging level.  Default is info.
@@ -87,7 +87,7 @@ pub struct DftArgs {
 
     #[clap(
         long,
-        help = "Start an inline SQL prompt (the default when built without TUI)",
+        help = "Start an inline SQL prompt (default when no query or subcommand is given)",
         conflicts_with_all = ["files", "commands", "bench", "analyze", "output", "concat", "save", "run_before", "benchmark_iterations", "concurrent", "append", "print_format_options", "print_headers", "headers_only"]
     )]
     pub repl: bool,
