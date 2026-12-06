@@ -15,12 +15,17 @@
 // specific language governing permissions and limitations
 // under the License.
 
+#[doc(hidden)]
 pub mod execution;
+#[doc(hidden)]
 pub mod handlers;
 mod pagination;
+#[doc(hidden)]
 pub mod state;
+#[doc(hidden)]
 pub mod ui;
 
+#[doc(hidden)]
 pub use pagination::{extract_page, has_sufficient_rows, page_row_range, PAGE_SIZE};
 
 use color_eyre::eyre::eyre;

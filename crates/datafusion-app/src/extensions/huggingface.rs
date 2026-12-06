@@ -39,7 +39,7 @@ impl HuggingFaceExtension {
 impl Extension for HuggingFaceExtension {
     async fn register(
         &self,
-        config: ExecutionConfig,
+        config: &ExecutionConfig,
         builder: &mut DftSessionStateBuilder,
     ) -> datafusion::common::Result<()> {
         let Some(object_store_config) = &config.object_store else {

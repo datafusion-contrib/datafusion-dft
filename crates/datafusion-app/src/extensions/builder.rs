@@ -18,8 +18,7 @@
 //! [`DftSessionStateBuilder`] for configuring DataFusion [`SessionState`]
 
 use color_eyre::{eyre, Result};
-use datafusion::catalog::MemoryCatalogProviderList;
-use datafusion::catalog::{CatalogProvider, CatalogProviderList, TableProviderFactory};
+use datafusion::catalog::{CatalogProvider, TableProviderFactory};
 use datafusion::datasource::file_format::{
     arrow::ArrowFormatFactory, csv::CsvFormatFactory, json::JsonFormatFactory,
     parquet::ParquetFormatFactory, FileFormatFactory,
@@ -54,6 +53,8 @@ use super::{enabled_extensions, Extension};
 /// TODO: rename RuntimeEnv::new() to RuntimeEnv::try_new() as it returns a Result:
 ///   <https://github.com/apache/datafusion/issues/12554>
 //#[derive(Debug)]
+type SessionStateBuilderHook = Box<dyn FnOnce(SessionStateBuilder) -> SessionStateBuilder + Send>;
+
 pub struct DftSessionStateBuilder {
     execution_config: Option<ExecutionConfig>,
     session_config: SessionConfig,
@@ -61,6 +62,7 @@ pub struct DftSessionStateBuilder {
     file_format_factories: Vec<Arc<dyn FileFormatFactory>>,
     catalog_providers: Option<HashMap<String, Arc<dyn CatalogProvider>>>,
     runtime_env: Option<Arc<RuntimeEnv>>,
+    session_state_hooks: Vec<SessionStateBuilderHook>,
 }
 
 impl Debug for DftSessionStateBuilder {
@@ -90,6 +92,7 @@ impl Default for DftSessionStateBuilder {
             ],
             catalog_providers: None,
             runtime_env: None,
+            session_state_hooks: Vec::new(),
         }
     }
 }
@@ -116,6 +119,7 @@ impl DftSessionStateBuilder {
 
             catalog_providers: None,
             runtime_env: None,
+            session_state_hooks: Vec::new(),
         };
         Ok(builder)
     }
@@ -147,9 +151,19 @@ impl DftSessionStateBuilder {
         self.runtime_env.as_ref().unwrap()
     }
 
+    /// Register a hook to customize the underlying DataFusion [`SessionStateBuilder`]
+    /// (for example, to add analyzer/optimizer rules, a custom `QueryPlanner`, or
+    /// config extensions).
+    pub fn add_session_state_hook<F>(&mut self, hook: F)
+    where
+        F: FnOnce(SessionStateBuilder) -> SessionStateBuilder + Send + 'static,
+    {
+        self.session_state_hooks.push(Box::new(hook));
+    }
+
     pub async fn register_extension(
         &mut self,
-        config: ExecutionConfig,
+        config: &ExecutionConfig,
         extension: Arc<dyn Extension>,
     ) -> color_eyre::Result<()> {
         extension
@@ -162,8 +176,8 @@ impl DftSessionStateBuilder {
         mut self,
         extension: Arc<dyn Extension>,
     ) -> color_eyre::Result<Self> {
-        let execution_config = self.execution_config.clone();
-        self.register_extension(execution_config.unwrap_or_default(), extension)
+        let execution_config = self.execution_config.clone().unwrap_or_default();
+        self.register_extension(&execution_config, extension)
             .await?;
         Ok(self)
     }
@@ -172,20 +186,20 @@ impl DftSessionStateBuilder {
         mut self,
         extensions: &[Arc<dyn Extension>],
     ) -> color_eyre::Result<Self> {
+        let execution_config = self.execution_config.clone().unwrap_or_default();
         for extension in extensions {
-            let execution_config = self.execution_config.clone();
-            self.register_extension(execution_config.unwrap_or_default(), Arc::clone(extension))
+            self.register_extension(&execution_config, Arc::clone(extension))
                 .await?;
         }
         Ok(self)
     }
 
     pub async fn with_extensions(mut self) -> color_eyre::Result<Self> {
+        let execution_config = self.execution_config.clone().unwrap_or_default();
         let extensions = enabled_extensions();
 
         for extension in extensions {
-            let execution_config = self.execution_config.clone();
-            self.register_extension(execution_config.unwrap_or_default(), extension)
+            self.register_extension(&execution_config, extension)
                 .await?;
         }
 
@@ -200,6 +214,7 @@ impl DftSessionStateBuilder {
             file_format_factories,
             catalog_providers,
             runtime_env,
+            session_state_hooks,
             ..
         } = self;
 
@@ -215,14 +230,49 @@ impl DftSessionStateBuilder {
         }
         builder = builder.with_file_formats(file_format_factories);
 
-        if let Some(catalog_providers) = catalog_providers {
-            let catalogs_list = MemoryCatalogProviderList::new();
-            for (k, v) in catalog_providers {
-                catalogs_list.register_catalog(k, v);
-            }
-            builder = builder.with_catalog_list(Arc::new(catalogs_list));
+        for hook in session_state_hooks {
+            builder = hook(builder);
         }
 
-        Ok(builder.build())
+        let state = builder.build();
+
+        if let Some(catalog_providers) = catalog_providers {
+            for (k, v) in catalog_providers {
+                state.catalog_list().register_catalog(k, v);
+            }
+        }
+
+        Ok(state)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use datafusion::catalog::MemoryCatalogProvider;
+
+    #[test]
+    fn add_catalog_provider_preserves_default_catalog() {
+        let mut builder = DftSessionStateBuilder::try_new(None).unwrap();
+        builder.add_catalog_provider("custom", Arc::new(MemoryCatalogProvider::new()));
+        let state = builder.build().unwrap();
+
+        assert!(state.catalog_list().catalog("datafusion").is_some());
+        assert!(state.catalog_list().catalog("custom").is_some());
+    }
+
+    #[test]
+    fn add_session_state_hook_customizes_builder() {
+        let mut builder = DftSessionStateBuilder::try_new(None).unwrap();
+        builder.add_session_state_hook(|ssb| {
+            ssb.with_config(
+                SessionConfig::new()
+                    .with_information_schema(true)
+                    .with_target_partitions(7),
+            )
+        });
+        let state = builder.build().unwrap();
+
+        assert_eq!(state.config().target_partitions(), 7);
     }
 }

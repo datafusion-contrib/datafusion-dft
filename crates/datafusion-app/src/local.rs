@@ -265,10 +265,6 @@ impl ExecutionContext {
         let catalog = create_app_catalog(config, app_name, app_version)?;
         session_ctx.register_catalog(&config.catalog.name, catalog);
 
-        for extension in enabled_extensions() {
-            extension.register_on_ctx(config, &mut session_ctx)?;
-        }
-
         let ctx = {
             #[cfg(feature = "observability")]
             {
@@ -311,6 +307,7 @@ impl ExecutionContext {
     }
 
     /// Useful for testing execution functionality
+    #[doc(hidden)]
     pub fn test() -> Self {
         let cfg = SessionConfig::new().with_information_schema(true);
         let session_ctx = SessionContext::new_with_config(cfg);
@@ -335,10 +332,6 @@ impl ExecutionContext {
         &self.config
     }
 
-    pub fn create_tables(&mut self) -> Result<()> {
-        Ok(())
-    }
-
     /// Return the inner DataFusion [`SessionContext`]
     pub fn session_ctx(&self) -> &SessionContext {
         &self.session_ctx
@@ -349,10 +342,18 @@ impl ExecutionContext {
         &mut self.session_ctx
     }
 
+    /// Run [`Extension::register_on_ctx`] for all built-in enabled extensions
+    pub async fn register_enabled_extensions(&mut self) -> Result<()> {
+        let extensions = enabled_extensions();
+        self.register_extensions(&extensions).await
+    }
+
     /// Run [`Extension::register_on_ctx`] for each extension against this context
-    pub fn register_extensions(&mut self, extensions: &[Arc<dyn Extension>]) -> Result<()> {
+    pub async fn register_extensions(&mut self, extensions: &[Arc<dyn Extension>]) -> Result<()> {
         for extension in extensions {
-            extension.register_on_ctx(&self.config, &mut self.session_ctx)?;
+            extension
+                .register_on_ctx(&self.config, &mut self.session_ctx)
+                .await?;
         }
         Ok(())
     }

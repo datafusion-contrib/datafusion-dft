@@ -458,17 +458,6 @@ pub struct ObjectStoreConfig {
     pub huggingface: Option<Vec<HuggingFaceConfig>>,
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq)]
-pub struct RestCatalogConfig {
-    pub name: String,
-    pub addr: String,
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq)]
-pub struct IcebergConfig {
-    pub rest_catalogs: Vec<RestCatalogConfig>,
-}
-
 #[cfg(feature = "udfs-wasm")]
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct WasmFuncDetails {

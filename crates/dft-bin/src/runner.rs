@@ -68,8 +68,11 @@ impl DftRunner {
         Self::default()
     }
 
-    /// Override the application name used for shell completions and the internal
-    /// application metadata catalog.
+    /// Override the application name used for shell completions, the inline REPL
+    /// prompt/banner, and the internal application metadata table.
+    ///
+    /// Note that default config and data paths remain under `~/.config/dft` unless
+    /// overridden via `--config` or config settings.
     pub fn with_app_name(mut self, name: impl Into<String>) -> Self {
         self.customizer.app_name = name.into();
         self
@@ -199,7 +202,8 @@ impl DftRunner {
             format,
         }) = cli.command
         {
-            tpch::generate(cfg.clone(), scale_factor, format).await?;
+            tpch::generate_with_customizer(cfg.clone(), scale_factor, format, &self.customizer)
+                .await?;
             return Ok(());
         }
 
@@ -291,7 +295,7 @@ mod tests {
 
     #[crate::async_trait]
     impl Extension for SampleTableExtension {
-        fn register_on_ctx(
+        async fn register_on_ctx(
             &self,
             config: &ExecutionConfig,
             ctx: &mut SessionContext,

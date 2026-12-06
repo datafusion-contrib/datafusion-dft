@@ -35,7 +35,7 @@ impl VortexExtension {
 impl Extension for VortexExtension {
     async fn register(
         &self,
-        _config: ExecutionConfig,
+        _config: &ExecutionConfig,
         builder: &mut DftSessionStateBuilder,
     ) -> datafusion::common::Result<()> {
         builder.add_file_format_factory(Arc::new(VortexFormatFactory::new()));

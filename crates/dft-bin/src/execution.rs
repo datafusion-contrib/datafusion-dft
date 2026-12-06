@@ -36,7 +36,7 @@ pub type SessionHook = Arc<dyn Fn(&mut SessionContext, &AppConfig) -> Result<()>
 /// Customizes how `dft` builds its [`ExecutionContext`] across all modes
 /// (CLI, REPL, TUI, FlightSQL server, and HTTP server).
 #[derive(Clone)]
-pub struct ExecutionCustomizer {
+pub(crate) struct ExecutionCustomizer {
     pub(crate) app_name: String,
     pub(crate) extensions: Vec<Arc<dyn Extension>>,
     pub(crate) session_hooks: Vec<SessionHook>,
@@ -53,12 +53,11 @@ impl Default for ExecutionCustomizer {
 }
 
 impl ExecutionCustomizer {
-    /// Build a local [`ExecutionContext`] with all built-in extensions, custom
-    /// [`Extension`] implementations, database catalog, and session hooks applied.
-    pub async fn build_execution_ctx(
+    /// Build a local [`ExecutionContext`] with built-in and custom [`Extension`]
+    /// implementations registered, without scanning the local DB directory.
+    pub(crate) async fn build_execution_ctx_base(
         &self,
         exec_config: &ExecutionConfig,
-        app_config: &AppConfig,
     ) -> Result<ExecutionContext> {
         let session_state = DftSessionStateBuilder::try_new(Some(exec_config.clone()))?
             .with_extensions()
@@ -72,7 +71,19 @@ impl ExecutionCustomizer {
             &self.app_name,
             env!("CARGO_PKG_VERSION"),
         )?;
-        execution_ctx.register_extensions(&self.extensions)?;
+        execution_ctx.register_enabled_extensions().await?;
+        execution_ctx.register_extensions(&self.extensions).await?;
+        Ok(execution_ctx)
+    }
+
+    /// Build a local [`ExecutionContext`] with all built-in extensions, custom
+    /// [`Extension`] implementations, database catalog, and session hooks applied.
+    pub(crate) async fn build_execution_ctx(
+        &self,
+        exec_config: &ExecutionConfig,
+        app_config: &AppConfig,
+    ) -> Result<ExecutionContext> {
+        let mut execution_ctx = self.build_execution_ctx_base(exec_config).await?;
         register_db(execution_ctx.session_ctx(), &app_config.db).await?;
         for hook in &self.session_hooks {
             hook(execution_ctx.session_ctx_mut(), app_config)?;

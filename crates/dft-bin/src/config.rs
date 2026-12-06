@@ -331,12 +331,12 @@ fn default_paste() -> bool {
 }
 
 #[cfg(any(feature = "flightsql", feature = "http"))]
-pub fn default_connection_url() -> String {
+fn default_connection_url() -> String {
     "http://localhost:50051".to_string()
 }
 
 #[cfg(feature = "flightsql")]
-pub fn default_headers() -> HashMap<String, String> {
+fn default_headers() -> HashMap<String, String> {
     HashMap::new()
 }
 

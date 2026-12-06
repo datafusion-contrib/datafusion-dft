@@ -217,7 +217,7 @@ impl LocalBenchmarkStats {
     }
 }
 
-pub fn is_all_same(arr: &[usize]) -> bool {
+pub(crate) fn is_all_same(arr: &[usize]) -> bool {
     arr.iter().min() == arr.iter().max()
 }
 

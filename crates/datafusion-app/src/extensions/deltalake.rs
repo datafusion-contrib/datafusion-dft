@@ -111,7 +111,7 @@ impl TableProviderFactory for DeltaTableFactory {
 impl Extension for DeltaLakeExtension {
     async fn register(
         &self,
-        _config: ExecutionConfig,
+        _config: &ExecutionConfig,
         builder: &mut DftSessionStateBuilder,
     ) -> datafusion::common::Result<()> {
         builder.add_table_factory("DELTATABLE", Arc::new(DeltaTableFactory {}));

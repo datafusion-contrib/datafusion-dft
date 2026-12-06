@@ -52,7 +52,7 @@ fn endpoint_desc(params: &std::collections::HashMap<String, String>) -> String {
 impl Extension for MongoDbExtension {
     async fn register(
         &self,
-        config: ExecutionConfig,
+        config: &ExecutionConfig,
         builder: &mut DftSessionStateBuilder,
     ) -> Result<()> {
         for mongodb_config in config.mongodb.iter().flatten() {
