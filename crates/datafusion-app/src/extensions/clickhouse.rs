@@ -40,7 +40,7 @@ impl ClickHouseExtension {
 impl Extension for ClickHouseExtension {
     async fn register(
         &self,
-        config: ExecutionConfig,
+        config: &ExecutionConfig,
         builder: &mut DftSessionStateBuilder,
     ) -> Result<()> {
         for clickhouse_config in config.clickhouse.iter().flatten() {

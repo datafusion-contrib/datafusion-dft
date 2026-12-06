@@ -246,3 +246,14 @@ Currently only syntax highlighting is supported.  It is experimental because cur
 experimental_syntax_highlighting = true
 ```
 
+## Custom Extension Config
+
+Downstream binaries built on `datafusion-dft` can define custom configuration tables in `config.toml` without modifying `dft`.
+
+- Tables placed under `[shared.<name>]` or a mode-specific execution section (such as `[cli.execution.<name>]`) are captured on `ExecutionConfig::extensions`, deep-merged across `[shared]` and mode sections, and read via `ExecutionConfig::extension_config::<T>("<name>")`.
+- Top-level tables (`[<name>]`) are captured on `AppConfig::extensions` and read via `AppConfig::extension_config::<T>("<name>")`.
+- Both support `--set` overrides (for example, `--set shared.my_ext.timeout_secs=5`).
+
+See the [Extensibility Guide](extensibility.md) for examples.
+
+

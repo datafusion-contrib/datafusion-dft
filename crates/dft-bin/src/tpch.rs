@@ -19,11 +19,10 @@ use std::sync::Arc;
 
 use crate::args::TpchFormat;
 use crate::config::AppConfig;
+use crate::execution::ExecutionCustomizer;
 use color_eyre::{eyre, Result};
 use datafusion::{arrow::record_batch::RecordBatch, datasource::listing::ListingTableUrl};
-use datafusion_app::{
-    config::merge_configs, extensions::DftSessionStateBuilder, local::ExecutionContext,
-};
+use datafusion_app::config::merge_configs;
 use log::info;
 use object_store::{ObjectStore, ObjectStoreExt};
 use parquet::arrow::ArrowWriter;
@@ -202,18 +201,25 @@ where
 }
 
 pub async fn generate(config: AppConfig, scale_factor: f64, format: TpchFormat) -> Result<()> {
-    let merged_exec_config = merge_configs(config.shared.clone(), config.cli.execution.clone());
-    let session_state_builder = DftSessionStateBuilder::try_new(Some(merged_exec_config.clone()))?
-        .with_extensions()
-        .await?;
+    generate_with_customizer(
+        config,
+        scale_factor,
+        format,
+        &ExecutionCustomizer::default(),
+    )
+    .await
+}
 
-    let session_state = session_state_builder.build()?;
-    let execution_ctx = ExecutionContext::try_new(
-        &merged_exec_config,
-        session_state,
-        crate::APP_NAME,
-        env!("CARGO_PKG_VERSION"),
-    )?;
+pub(crate) async fn generate_with_customizer(
+    config: AppConfig,
+    scale_factor: f64,
+    format: TpchFormat,
+    customizer: &ExecutionCustomizer,
+) -> Result<()> {
+    let merged_exec_config = merge_configs(config.shared.clone(), config.cli.execution.clone());
+    let execution_ctx = customizer
+        .build_execution_ctx_base(&merged_exec_config)
+        .await?;
 
     let tables_path = config.db.path.join("tables")?;
     let tables_url = ListingTableUrl::parse(tables_path)?;

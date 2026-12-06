@@ -37,7 +37,7 @@ impl AwsS3Extension {
 impl Extension for AwsS3Extension {
     async fn register(
         &self,
-        config: ExecutionConfig,
+        config: &ExecutionConfig,
         builder: &mut DftSessionStateBuilder,
     ) -> datafusion::common::Result<()> {
         let Some(object_store_config) = &config.object_store else {

@@ -28,6 +28,7 @@ use log::{debug, error, info};
 
 use crate::catalog::create_app_catalog;
 use crate::config::ExecutionConfig;
+use crate::extensions::{enabled_extensions, Extension};
 use crate::{ExecOptions, ExecResult};
 use color_eyre::eyre::{self, Result};
 use datafusion::common::Result as DFResult;
@@ -306,6 +307,7 @@ impl ExecutionContext {
     }
 
     /// Useful for testing execution functionality
+    #[doc(hidden)]
     pub fn test() -> Self {
         let cfg = SessionConfig::new().with_information_schema(true);
         let session_ctx = SessionContext::new_with_config(cfg);
@@ -330,13 +332,30 @@ impl ExecutionContext {
         &self.config
     }
 
-    pub fn create_tables(&mut self) -> Result<()> {
-        Ok(())
-    }
-
     /// Return the inner DataFusion [`SessionContext`]
     pub fn session_ctx(&self) -> &SessionContext {
         &self.session_ctx
+    }
+
+    /// Return a mutable reference to the inner DataFusion [`SessionContext`]
+    pub fn session_ctx_mut(&mut self) -> &mut SessionContext {
+        &mut self.session_ctx
+    }
+
+    /// Run [`Extension::register_on_ctx`] for all built-in enabled extensions
+    pub async fn register_enabled_extensions(&mut self) -> Result<()> {
+        let extensions = enabled_extensions();
+        self.register_extensions(&extensions).await
+    }
+
+    /// Run [`Extension::register_on_ctx`] for each extension against this context
+    pub async fn register_extensions(&mut self, extensions: &[Arc<dyn Extension>]) -> Result<()> {
+        for extension in extensions {
+            extension
+                .register_on_ctx(&self.config, &mut self.session_ctx)
+                .await?;
+        }
+        Ok(())
     }
 
     /// Return the inner [`DedicatedExecutor`]

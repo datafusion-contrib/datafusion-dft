@@ -15,19 +15,22 @@
 // specific language governing permissions and limitations
 // under the License.
 
+#[doc(hidden)]
 pub mod execution;
+#[doc(hidden)]
 pub mod handlers;
 mod pagination;
+#[doc(hidden)]
 pub mod state;
+#[doc(hidden)]
 pub mod ui;
 
+#[doc(hidden)]
 pub use pagination::{extract_page, has_sufficient_rows, page_row_range, PAGE_SIZE};
 
 use color_eyre::eyre::eyre;
 use color_eyre::Result;
 use datafusion_app::config::merge_configs;
-use datafusion_app::extensions::DftSessionStateBuilder;
-use datafusion_app::local::ExecutionContext;
 use futures::FutureExt;
 use log::{debug, error, info, trace};
 use ratatui::backend::CrosstermBackend;
@@ -47,9 +50,11 @@ use tokio_util::sync::CancellationToken;
 use self::execution::{ExecutionError, ExecutionResultsBatch, TuiExecution};
 use self::handlers::{app_event_handler, crossterm_event_handler};
 use crate::config::AppConfig;
-use crate::db::register_db;
 use crate::telemetry;
-use crate::{args::DftArgs, execution::AppExecution};
+use crate::{
+    args::DftArgs,
+    execution::{AppExecution, ExecutionCustomizer},
+};
 use datafusion_app::sql_utils::clean_sql;
 
 #[derive(Debug)]
@@ -369,21 +374,22 @@ impl App<'_> {
 }
 
 pub async fn try_run(cli: DftArgs, config: AppConfig) -> Result<()> {
+    try_run_with_customizer(cli, config, &ExecutionCustomizer::default()).await
+}
+
+pub(crate) async fn try_run_with_customizer(
+    cli: DftArgs,
+    config: AppConfig,
+    customizer: &ExecutionCustomizer,
+) -> Result<()> {
     let merged_exec_config = merge_configs(config.shared.clone(), config.tui.execution.clone());
-    let session_state_builder = DftSessionStateBuilder::try_new(Some(merged_exec_config.clone()))?
-        .with_extensions()
-        .await?;
-    let session_state = session_state_builder.build()?;
 
     // TUI mode: running the TUI
     telemetry::initialize_logs()?; // use alternate logging for TUI
     let state = AppState::new(config.clone());
-    let execution_ctx = ExecutionContext::try_new(
-        &merged_exec_config,
-        session_state,
-        crate::APP_NAME,
-        env!("CARGO_PKG_VERSION"),
-    )?;
+    let execution_ctx = customizer
+        .build_execution_ctx(&merged_exec_config, &config)
+        .await?;
     #[allow(unused_mut)]
     let mut app_execution = AppExecution::new(execution_ctx);
 
@@ -425,7 +431,6 @@ pub async fn try_run(cli: DftArgs, config: AppConfig) -> Result<()> {
         app_execution.with_flightsql_ctx(FlightSQLContext::new(flightsql_config));
     }
 
-    register_db(app_execution.session_ctx(), &config.db).await?;
     let app = App::new(state, cli, app_execution);
     app.run_app().await?;
     Ok(())

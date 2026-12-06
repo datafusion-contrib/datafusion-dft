@@ -35,9 +35,9 @@ use tokio::{sync::mpsc, task::JoinHandle};
 
 use crate::{
     args::DftArgs,
-    cli::create_execution,
+    cli::create_execution_with_customizer,
     config::{get_data_dir, AppConfig},
-    execution::AppExecution,
+    execution::{AppExecution, ExecutionCustomizer},
 };
 use history::History;
 use input::split_statements;
@@ -237,8 +237,35 @@ struct Search {
 }
 
 pub async fn try_run(args: DftArgs, config: AppConfig) -> Result<()> {
+    try_run_with_customizer(args, config, &ExecutionCustomizer::default()).await
+}
+
+pub(crate) async fn try_run_with_customizer(
+    args: DftArgs,
+    config: AppConfig,
+    customizer: &ExecutionCustomizer,
+) -> Result<()> {
     validate_args(&args)?;
-    let execution = create_execution(&args, &config, false).await?;
+    let execution = create_execution_with_customizer(&args, &config, false, customizer).await?;
+    run_with_execution_and_name(args, config, execution, &customizer.app_name).await
+}
+
+/// Run the inline SQL REPL using a caller-constructed [`AppExecution`].
+pub async fn run_with_execution(
+    args: DftArgs,
+    config: AppConfig,
+    execution: AppExecution,
+) -> Result<()> {
+    run_with_execution_and_name(args, config, execution, crate::APP_NAME).await
+}
+
+async fn run_with_execution_and_name(
+    args: DftArgs,
+    config: AppConfig,
+    execution: AppExecution,
+    app_name: &str,
+) -> Result<()> {
+    validate_args(&args)?;
     if args.run_ddl {
         execution.execution_ctx().execute_ddl().await;
     }
@@ -251,7 +278,9 @@ pub async fn try_run(args: DftArgs, config: AppConfig) -> Result<()> {
         ),
     };
     let mut terminal = InlineTerminal::new()?;
-    terminal.write("dft SQL prompt. Use \\? for help. End statements with ;.")?;
+    terminal.write(&format!(
+        "{app_name} SQL prompt. Use \\? for help. End statements with ;."
+    ))?;
     if let Some(warning) = history_warning {
         terminal.write(&warning)?;
     }
@@ -259,11 +288,13 @@ pub async fn try_run(args: DftArgs, config: AppConfig) -> Result<()> {
     let mut search: Option<Search> = None;
     let mut running: Option<Running> = None;
     let mut events = EventStream::new();
+    let local_prompt = format!("{app_name}> ");
+    let local_echo_prompt = format!("{app_name}>");
     loop {
         let prompt = if args.flightsql {
             "flightsql> "
         } else {
-            "dft> "
+            &local_prompt
         };
         let status = if let Some(search) = &search {
             Some(format!(
@@ -388,7 +419,14 @@ pub async fn try_run(args: DftArgs, config: AppConfig) -> Result<()> {
                                     editor.insert_newline();
                                     continue;
                                 }
-                                terminal.write(&format!("{} {text}", if args.flightsql { "flightsql>" } else { "dft>" }))?;
+                                terminal.write(&format!(
+                                    "{} {text}",
+                                    if args.flightsql {
+                                        "flightsql>"
+                                    } else {
+                                        &local_echo_prompt
+                                    }
+                                ))?;
                                 history.push(text.clone());
                                 if let Err(error) = history.save(&history_path) {
                                     terminal.write(&format!("Cannot save history: {error}"))?;
@@ -464,9 +502,10 @@ mod tests {
 
     #[tokio::test]
     async fn retains_local_session_and_stops_after_error() {
-        let execution = create_execution(&DftArgs::default(), &AppConfig::default(), false)
-            .await
-            .unwrap();
+        let execution =
+            crate::cli::create_execution(&DftArgs::default(), &AppConfig::default(), false)
+                .await
+                .unwrap();
         let (sender, mut receiver) = mpsc::channel(32);
         run_statements(
             execution.clone(),

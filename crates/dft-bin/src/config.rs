@@ -30,7 +30,6 @@ use serde::Deserialize;
 
 #[cfg(any(feature = "flightsql", feature = "http"))]
 use datafusion_app::config::AuthConfig;
-#[cfg(feature = "flightsql")]
 use std::collections::HashMap;
 use url::Url;
 
@@ -222,6 +221,24 @@ pub struct AppConfig {
     pub http_server: HttpServerConfig,
     #[serde(default = "default_db_config")]
     pub db: DbConfig,
+    /// Arbitrary top-level configuration tables for custom downstream extensions.
+    /// Unknown top-level keys in `config.toml` (or via `--set key.field=val`) are
+    /// captured here and can be deserialized via [`Self::extension_config`].
+    #[serde(flatten, default)]
+    pub extensions: HashMap<String, toml::Value>,
+}
+
+impl AppConfig {
+    /// Deserialize a custom extension's top-level configuration table by key, if present.
+    pub fn extension_config<T: serde::de::DeserializeOwned>(
+        &self,
+        key: &str,
+    ) -> color_eyre::Result<Option<T>> {
+        match self.extensions.get(key) {
+            Some(value) => Ok(Some(value.clone().try_into()?)),
+            None => Ok(None),
+        }
+    }
 }
 
 fn default_execution_config() -> ExecutionConfig {
@@ -314,12 +331,12 @@ fn default_paste() -> bool {
 }
 
 #[cfg(any(feature = "flightsql", feature = "http"))]
-pub fn default_connection_url() -> String {
+fn default_connection_url() -> String {
     "http://localhost:50051".to_string()
 }
 
 #[cfg(feature = "flightsql")]
-pub fn default_headers() -> HashMap<String, String> {
+fn default_headers() -> HashMap<String, String> {
     HashMap::new()
 }
 

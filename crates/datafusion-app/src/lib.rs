@@ -15,6 +15,12 @@
 // specific language governing permissions and limitations
 // under the License.
 
+//! Core execution engine for `dft` (`datafusion-dft`).
+//!
+//! This crate provides [`local::ExecutionContext`], [`DftSessionStateBuilder`],
+//! [`Extension`], configuration types, benchmarking, and optional FlightSQL
+//! client support, independent of any CLI/TUI/server frontend.
+
 pub mod catalog;
 pub mod config;
 pub mod executor;
@@ -33,6 +39,9 @@ pub mod tables;
 #[cfg(feature = "udfs-wasm")]
 pub mod wasm;
 
+pub use async_trait::async_trait;
+pub use config::ExecutionConfig;
+pub use extensions::{DftSessionStateBuilder, Extension};
 pub use stats::{collect_plan_io_stats, ExecutionStats};
 
 use datafusion::execution::SendableRecordBatchStream;
