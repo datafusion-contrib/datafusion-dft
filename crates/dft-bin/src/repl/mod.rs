@@ -16,6 +16,7 @@
 // under the License.
 
 //! Persistent SQL prompt in the normal terminal screen.
+mod command;
 mod history;
 mod input;
 #[cfg(all(test, feature = "flightsql"))]
@@ -39,23 +40,36 @@ use crate::{
     config::{get_data_dir, AppConfig},
     execution::{AppExecution, ExecutionCustomizer},
 };
+pub use command::{ReplCommand, ReplCommandContext, ReplCommandOutput};
 use history::History;
 use input::split_statements;
 use ui::InlineTerminal;
 
-const HELP: &str = "End SQL with ;. Enter continues incomplete SQL. Alt+Enter inserts a newline.\nUp/Down: history at editor boundaries. Ctrl+R: search history.\nCtrl+C: clear input or cancel execution. Ctrl+D: exit with empty input.\n\\q: quit. \\?: help. \\update SQL;: FlightSQL statement-update request.\nRemote cancellation stops result consumption; server work can continue.";
+const HELP: &str = "End SQL with ;. Enter continues incomplete SQL. Alt+Enter inserts a newline.\nUp/Down: history at editor boundaries. Ctrl+R: search history.\nCtrl+C: clear input or cancel execution. Ctrl+D: exit with empty input.\n\\q: quit. \\?: help. \\update SQL;: FlightSQL statement-update request.\n/name [args]: run a custom command.\nRemote cancellation stops result consumption; server work can continue.";
 
 /// A bounded channel keeps query execution from buffering unlimited results
 /// while the terminal renders. A task owns all statement futures and streams.
 enum Output {
     Batch(RecordBatch),
     Text(String),
+    Edit(String),
     Finished(Result<()>),
     #[cfg(feature = "flightsql")]
     FlightQuery(
         Box<datafusion_app::flightsql::FlightSQLContext>,
         arrow_flight::FlightInfo,
     ),
+}
+
+enum Work {
+    Statements {
+        statements: Vec<String>,
+        update: bool,
+    },
+    Command {
+        command: ReplCommand,
+        args: String,
+    },
 }
 
 struct Running {
@@ -75,17 +89,18 @@ impl Drop for Running {
 }
 
 impl Running {
-    fn start(
-        execution: AppExecution,
-        args: DftArgs,
-        config: AppConfig,
-        statements: Vec<String>,
-        update: bool,
-    ) -> Self {
+    fn start(execution: AppExecution, args: DftArgs, config: AppConfig, work: Work) -> Self {
         let (sender, output) = mpsc::channel(2);
         let task = tokio::spawn(async move {
-            let result =
-                run_statements(execution, &args, &config, statements, update, &sender).await;
+            let result = match work {
+                Work::Statements { statements, update } => {
+                    run_statements(execution, &args, &config, statements, update, &sender).await
+                }
+                Work::Command {
+                    command,
+                    args: text,
+                } => run_command(execution, &args, &config, &command, text, &sender).await,
+            };
             let _ = sender.send(Output::Finished(result)).await;
         });
         Self {
@@ -176,6 +191,30 @@ async fn run_statements(
     Ok(())
 }
 
+async fn run_command(
+    execution: AppExecution,
+    args: &DftArgs,
+    config: &AppConfig,
+    command: &ReplCommand,
+    text: String,
+    sender: &mpsc::Sender<Output>,
+) -> Result<()> {
+    let ctx = ReplCommandContext::new(text, execution.clone());
+    match command.call(ctx).await? {
+        ReplCommandOutput::None => {}
+        ReplCommandOutput::Text(text) => sender.send(Output::Text(text)).await?,
+        ReplCommandOutput::Edit(text) => sender.send(Output::Edit(text)).await?,
+        ReplCommandOutput::Sql(sql) => {
+            let (mut statements, tail) = split_statements(&sql);
+            if !tail.trim().is_empty() {
+                statements.push(tail.trim().to_owned());
+            }
+            run_statements(execution, args, config, statements, false, sender).await?;
+        }
+    }
+    Ok(())
+}
+
 async fn local_stream(
     execution: &AppExecution,
     sql: &str,
@@ -247,7 +286,14 @@ pub(crate) async fn try_run_with_customizer(
 ) -> Result<()> {
     validate_args(&args)?;
     let execution = create_execution_with_customizer(&args, &config, false, customizer).await?;
-    run_with_execution_and_name(args, config, execution, &customizer.app_name).await
+    run_with_execution_and_name(
+        args,
+        config,
+        execution,
+        &customizer.app_name,
+        &customizer.repl_commands,
+    )
+    .await
 }
 
 /// Run the inline SQL REPL using a caller-constructed [`AppExecution`].
@@ -256,7 +302,18 @@ pub async fn run_with_execution(
     config: AppConfig,
     execution: AppExecution,
 ) -> Result<()> {
-    run_with_execution_and_name(args, config, execution, crate::APP_NAME).await
+    run_with_execution_and_name(args, config, execution, crate::APP_NAME, &[]).await
+}
+
+/// Run the inline SQL REPL using a caller-constructed [`AppExecution`] and
+/// custom `/name` commands.
+pub async fn run_with_execution_and_commands(
+    args: DftArgs,
+    config: AppConfig,
+    execution: AppExecution,
+    commands: &[ReplCommand],
+) -> Result<()> {
+    run_with_execution_and_name(args, config, execution, crate::APP_NAME, commands).await
 }
 
 async fn run_with_execution_and_name(
@@ -264,6 +321,7 @@ async fn run_with_execution_and_name(
     config: AppConfig,
     execution: AppExecution,
     app_name: &str,
+    commands: &[ReplCommand],
 ) -> Result<()> {
     validate_args(&args)?;
     if args.run_ddl {
@@ -333,6 +391,8 @@ async fn run_with_execution_and_name(
                     Some(Output::FlightQuery(ctx, info)) => {
                         running.as_mut().unwrap().cancellation = Some((*ctx, info));
                     }
+                    // Input is ignored while a command runs, so the editor is empty.
+                    Some(Output::Edit(text)) => editor = self::editor(&text),
                     Some(Output::Finished(result)) => {
                         running = None;
                         if let Err(error) = result {
@@ -402,7 +462,25 @@ async fn run_with_execution_and_name(
                                 if trimmed == "\\q" { break; }
                                 if trimmed == "\\?" {
                                     terminal.write(HELP)?;
+                                    if let Some(help) = command::help(commands) {
+                                        terminal.write(&help)?;
+                                    }
                                     editor = self::editor("");
+                                    continue;
+                                }
+                                if let Some((name, command_args)) = command::parse(trimmed) {
+                                    let Some(command) = command::find(commands, name) else {
+                                        terminal.write(&format!("Unknown command /{name}. Use \\? for help."))?;
+                                        editor = self::editor("");
+                                        continue;
+                                    };
+                                    terminal.write(&format!("{} {trimmed}", prompt.trim_end()))?;
+                                    history.push(trimmed.to_owned());
+                                    if let Err(error) = history.save(&history_path) {
+                                        terminal.write(&format!("Cannot save history: {error}"))?;
+                                    }
+                                    editor = self::editor("");
+                                    running = Some(Running::start(execution.clone(), args.clone(), config.clone(), Work::Command { command: command.clone(), args: command_args.to_owned() }));
                                     continue;
                                 }
                                 let (sql, update) = match trimmed.strip_prefix("\\update ") {
@@ -437,7 +515,7 @@ async fn run_with_execution_and_name(
                                 } else {
                                     tail.to_owned()
                                 });
-                                running = Some(Running::start(execution.clone(), args.clone(), config.clone(), statements, update));
+                                running = Some(Running::start(execution.clone(), args.clone(), config.clone(), Work::Statements { statements, update }));
                             }
                             KeyCode::Enter => { editor.insert_newline(); }
                             _ => { editor.input(key); }
@@ -498,6 +576,84 @@ mod tests {
             args.extend(options);
             assert!(DftArgs::try_parse_from(args).is_err());
         }
+    }
+
+    #[test]
+    fn parses_commands() {
+        assert_eq!(command::parse("/tables"), Some(("tables", "")));
+        assert_eq!(command::parse("/use  my db ;"), Some(("use", "my db")));
+        assert_eq!(command::parse("/* comment */ SELECT 1;"), None);
+        assert_eq!(command::parse("SELECT 1 / 2;"), None);
+        assert!(ReplCommand::try_new("", "", |_| async { Ok(ReplCommandOutput::None) }).is_err());
+        assert!(
+            ReplCommand::try_new("a b", "", |_| async { Ok(ReplCommandOutput::None) }).is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn runs_custom_commands() {
+        let execution =
+            crate::cli::create_execution(&DftArgs::default(), &AppConfig::default(), false)
+                .await
+                .unwrap();
+        let commands = [
+            ReplCommand::try_new("/echo", "old", |_| async { Ok(ReplCommandOutput::None) })
+                .unwrap(),
+            ReplCommand::try_new("echo", "Print arguments", |ctx| async move {
+                Ok(ReplCommandOutput::Text(ctx.args().to_owned()))
+            })
+            .unwrap(),
+            ReplCommand::try_new("view", "Create and read a view", |ctx| async move {
+                ctx.execution()
+                    .session_ctx()
+                    .sql("CREATE VIEW command_test AS SELECT 42 AS answer")
+                    .await?;
+                Ok(ReplCommandOutput::Sql(
+                    "SELECT * FROM command_test; SELECT * FROM command_test".into(),
+                ))
+            })
+            .unwrap(),
+            ReplCommand::try_new("draft", "Draft SQL", |ctx| async move {
+                Ok(ReplCommandOutput::Edit(format!("SELECT {};", ctx.args())))
+            })
+            .unwrap(),
+            ReplCommand::try_new("fail", "Fail", |_| async { Err(eyre!("command failed")) })
+                .unwrap(),
+        ];
+        assert_eq!(
+            command::help(&commands).unwrap(),
+            "/echo: Print arguments\n/view: Create and read a view\n/draft: Draft SQL\n/fail: Fail"
+        );
+        assert!(command::find(&commands, "missing").is_none());
+
+        let (sender, mut receiver) = mpsc::channel(32);
+        let (args, config) = (DftArgs::default(), AppConfig::default());
+        let run = |name: &'static str, text: &'static str| {
+            run_command(
+                execution.clone(),
+                &args,
+                &config,
+                command::find(&commands, name).unwrap(),
+                text.into(),
+                &sender,
+            )
+        };
+        run("echo", "hello").await.unwrap();
+        assert!(matches!(receiver.try_recv(), Ok(Output::Text(text)) if text == "hello"));
+
+        run("draft", "1").await.unwrap();
+        assert!(matches!(receiver.try_recv(), Ok(Output::Edit(text)) if text == "SELECT 1;"));
+
+        run("view", "").await.unwrap();
+        let mut rows = 0;
+        while let Ok(output) = receiver.try_recv() {
+            if let Output::Batch(batch) = output {
+                rows += batch.num_rows();
+            }
+        }
+        assert_eq!(rows, 2);
+
+        assert!(run("fail", "").await.is_err());
     }
 
     #[tokio::test]

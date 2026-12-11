@@ -17,6 +17,7 @@
 
 //! [`DftRunner`]: extensible application runner for `dft` and downstream wrappers.
 
+use std::future::Future;
 use std::sync::Arc;
 
 use clap::{CommandFactory, Parser};
@@ -31,6 +32,7 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 use crate::args::{Command, DftArgs};
 use crate::config::{create_config, AppConfig};
 use crate::execution::ExecutionCustomizer;
+use crate::repl::{ReplCommand, ReplCommandContext, ReplCommandOutput};
 #[cfg(any(feature = "flightsql", feature = "http"))]
 use crate::server;
 use crate::{cli, repl, tpch};
@@ -100,6 +102,44 @@ impl DftRunner {
     {
         self.customizer.session_hooks.push(Arc::new(hook));
         self
+    }
+
+    /// Register a custom inline REPL command invoked as `/name [args]`.
+    ///
+    /// The handler receives the text after the command name and the REPL's
+    /// [`AppExecution`](crate::AppExecution), and returns text to print, SQL to
+    /// execute, or SQL to place in the editor for review. `description` is listed by `\\?`. Registering a name twice
+    /// replaces the earlier command.
+    ///
+    /// ```no_run
+    /// use datafusion_dft::{DftRunner, ReplCommandOutput};
+    ///
+    /// fn main() -> color_eyre::Result<()> {
+    ///     DftRunner::new()
+    ///         .with_repl_command("tables", "List tables", |_ctx| async {
+    ///             Ok(ReplCommandOutput::Sql("SHOW TABLES".into()))
+    ///         })?
+    ///         .run()
+    /// }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `name` is empty or contains whitespace, `;` or `*`.
+    pub fn with_repl_command<F, Fut>(
+        mut self,
+        name: impl Into<String>,
+        description: impl Into<String>,
+        handler: F,
+    ) -> Result<Self>
+    where
+        F: Fn(ReplCommandContext) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<ReplCommandOutput>> + Send + 'static,
+    {
+        self.customizer
+            .repl_commands
+            .push(ReplCommand::try_new(name, description, handler)?);
+        Ok(self)
     }
 
     /// Build a local [`ExecutionContext`] configured with all built-in extensions,

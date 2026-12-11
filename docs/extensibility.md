@@ -112,6 +112,50 @@ fn main() -> color_eyre::Result<()> {
 
 Session hooks run after built-in extensions, custom `Extension` implementations, and the local DB catalog (`register_db`).
 
+## Custom REPL Commands
+
+Register commands for the inline REPL with `DftRunner::with_repl_command`. Users invoke them as `/name [args]`, and `\\?` lists them with their descriptions:
+
+```rust
+use datafusion_dft::{DftRunner, ReplCommandOutput};
+
+fn main() -> color_eyre::Result<()> {
+    DftRunner::new()
+        .with_repl_command("tables", "List tables", |_ctx| async {
+            Ok(ReplCommandOutput::Sql("SHOW TABLES".into()))
+        })?
+        .with_repl_command("describe", "Describe a table: /describe <table>", |ctx| async move {
+            Ok(ReplCommandOutput::Sql(format!("DESCRIBE {}", ctx.args())))
+        })?
+        .run()
+}
+```
+
+The async handler receives a `ReplCommandContext` with the text after the command name (`args()`, trimmed, without a trailing `;`) and the REPL's `AppExecution` (`execution()`), so it can inspect or modify the session directly. It returns a `ReplCommandOutput`:
+
+- `Text(String)` prints text above the prompt.
+- `Sql(String)` executes the SQL as if it had been typed at the prompt (against the FlightSQL server in `--flightsql` mode).
+- `Edit(String)` places the text in the prompt's editor without executing it, so the user can review, edit and submit it. Use this for generated SQL.
+- `None` prints nothing.
+
+A command runs as soon as Enter is pressed, is saved to history, and can be cancelled with Ctrl+C. A returned error is printed as `Error: ...`. Command names cannot contain whitespace, `;` or `*`; registering a name twice replaces the earlier command. Custom commands only apply to the inline REPL — they are not available with `-c`/`-f` or the servers.
+
+For example, a command that asks a model to draft a query can gather the session's tables as context and hand the result back for review:
+
+```rust
+.with_repl_command("claude", "Draft a query from a description", |ctx| async move {
+    let tables = ctx
+        .execution()
+        .session_ctx()
+        .sql("SELECT table_catalog, table_schema, table_name FROM information_schema.tables")
+        .await?
+        .to_string()
+        .await?;
+    let sql = ask_model(&tables, ctx.args()).await?; // your model call
+    Ok(ReplCommandOutput::Edit(sql))
+})?
+```
+
 ## Custom Extension Configuration
 
 Unknown TOML tables in `config.toml` are preserved on both `ExecutionConfig` and `AppConfig` so extensions can define their own configuration schema:
@@ -192,4 +236,4 @@ Extensions registered on `DftRunner` are applied across all execution paths:
 | HTTP Server (`serve-http`) | Yes | Yes |
 | TPC-H Generator (`generate-tpch`) | Yes (object stores / builders) | No |
 
-If you want to embed an individual interface directly rather than using `DftRunner::run`, call `DftRunner::build_execution_ctx` to build a configured `ExecutionContext`, wrap it in `AppExecution::new`, and pass it to `cli::CliApp::new`, `repl::run_with_execution`, `server::flightsql::FlightSqlApp::try_new`, or `server::http::HttpApp::try_new`.
+If you want to embed an individual interface directly rather than using `DftRunner::run`, call `DftRunner::build_execution_ctx` to build a configured `ExecutionContext`, wrap it in `AppExecution::new`, and pass it to `cli::CliApp::new`, `repl::run_with_execution` (or `repl::run_with_execution_and_commands` to supply `ReplCommand`s), `server::flightsql::FlightSqlApp::try_new`, or `server::http::HttpApp::try_new`.
