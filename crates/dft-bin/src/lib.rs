@@ -60,6 +60,7 @@ pub use datafusion_app::async_trait;
 pub use datafusion_app::config::ExecutionConfig;
 pub use datafusion_app::extensions::{DftSessionStateBuilder, Extension};
 pub use execution::{AppExecution, SessionHook};
+pub use repl::{ReplCommand, ReplCommandContext, ReplCommandOutput};
 pub use runner::DftRunner;
 
 pub const APP_NAME: &str = "dft";

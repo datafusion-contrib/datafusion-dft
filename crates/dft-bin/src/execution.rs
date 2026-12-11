@@ -40,6 +40,7 @@ pub(crate) struct ExecutionCustomizer {
     pub(crate) app_name: String,
     pub(crate) extensions: Vec<Arc<dyn Extension>>,
     pub(crate) session_hooks: Vec<SessionHook>,
+    pub(crate) repl_commands: Vec<crate::repl::ReplCommand>,
 }
 
 impl Default for ExecutionCustomizer {
@@ -48,6 +49,7 @@ impl Default for ExecutionCustomizer {
             app_name: crate::APP_NAME.to_string(),
             extensions: Vec::new(),
             session_hooks: Vec::new(),
+            repl_commands: Vec::new(),
         }
     }
 }
