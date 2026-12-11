@@ -19,6 +19,10 @@ The final configuration for each interface is a merge of these three layers, wit
 [cli]
 # ...CLI settings...
 
+# Inline REPL display settings
+[repl]
+# ...REPL settings...
+
 # FlightSQL client settings
 [flightsql_client]
 # ...FlightSQL client settings...

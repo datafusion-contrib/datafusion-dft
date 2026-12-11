@@ -335,7 +335,7 @@ async fn run_with_execution_and_name(
             Some(format!("Cannot load history: {error}")),
         ),
     };
-    let mut terminal = InlineTerminal::new()?;
+    let mut terminal = InlineTerminal::new(config.repl.viewport_height)?;
     terminal.write(&format!(
         "{app_name} SQL prompt. Use \\? for help. End statements with ;."
     ))?;

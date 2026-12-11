@@ -59,6 +59,20 @@ History contains SQL text, including literals.
 History read or write errors produce a message and do not stop the session.
 Concurrent sessions keep independent histories; the last save replaces the file.
 
+The editor area uses 25 terminal rows by default.
+Set `repl.viewport_height` to change it:
+
+```toml
+[repl]
+viewport_height = 10
+```
+
+```sh
+dft --set repl.viewport_height=10
+```
+
+The minimum is 2 rows. The terminal height limits the maximum.
+
 The prompt requires terminal input and output.
 Use `-c` or `-f` for scripts and redirected output.
 The prompt does not accept batch export, concatenation, benchmarking, or analysis options.
