@@ -38,14 +38,21 @@ pub(super) struct InlineTerminal {
     terminal: Terminal<CrosstermBackend<Stdout>>,
 }
 
+/// Minimum viewport rows: one status row and one editor row.
+const MIN_VIEWPORT_HEIGHT: u16 = 2;
+
+fn viewport_height(configured: u16) -> u16 {
+    configured.max(MIN_VIEWPORT_HEIGHT)
+}
+
 impl InlineTerminal {
-    pub fn new() -> Result<Self> {
+    pub fn new(height: u16) -> Result<Self> {
         // Construct the terminal before enabling raw mode. Drop restores the mode
         // on all subsequent error paths. The alternate screen is never entered.
         let terminal = Terminal::with_options(
             CrosstermBackend::new(stdout()),
             TerminalOptions {
-                viewport: Viewport::Inline(5),
+                viewport: Viewport::Inline(viewport_height(height)),
             },
         )?;
         let mut inline = Self { terminal };
@@ -238,6 +245,15 @@ mod tests {
         assert_eq!(lines.concat(), text);
         assert_eq!(lines, ["ab界", "e\u{301}xy"]);
         assert_eq!(wrap_line("", 80), [""]);
+    }
+
+    #[test]
+    fn viewport_height_keeps_status_and_editor_rows() {
+        assert_eq!(viewport_height(0), 2);
+        assert_eq!(viewport_height(1), 2);
+        assert_eq!(viewport_height(2), 2);
+        assert_eq!(viewport_height(25), 25);
+        assert_eq!(viewport_height(u16::MAX), u16::MAX);
     }
 
     #[test]

@@ -70,6 +70,26 @@ pub struct CliConfig {
     pub execution: ExecutionConfig,
 }
 
+/// Settings for the inline SQL REPL.
+#[derive(Clone, Debug, Deserialize)]
+pub struct ReplConfig {
+    /// Number of terminal rows reserved for the inline editor viewport.
+    #[serde(default = "default_repl_viewport_height")]
+    pub viewport_height: u16,
+}
+
+impl Default for ReplConfig {
+    fn default() -> Self {
+        Self {
+            viewport_height: default_repl_viewport_height(),
+        }
+    }
+}
+
+fn default_repl_viewport_height() -> u16 {
+    25
+}
+
 #[cfg(feature = "flightsql")]
 #[derive(Clone, Debug, Deserialize)]
 pub struct FlightSQLServerConfig {
@@ -194,6 +214,8 @@ pub struct AppConfig {
     pub shared: ExecutionConfig,
     #[serde(default)]
     pub cli: CliConfig,
+    #[serde(default)]
+    pub repl: ReplConfig,
     #[cfg(feature = "flightsql")]
     #[serde(default)]
     pub flightsql_client: FlightSQLClientConfig,
@@ -405,5 +427,52 @@ mod tests {
         let cfg = create_config(path, &[]);
         assert_eq!(cfg.cli.execution.benchmark_iterations, 7);
         assert!(cfg.extensions.contains_key("tui"));
+    }
+
+    #[test]
+    fn repl_viewport_height_defaults_to_25() {
+        assert_eq!(AppConfig::default().repl.viewport_height, 25);
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("missing.toml");
+        assert_eq!(create_config(missing, &[]).repl.viewport_height, 25);
+
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, "[repl]\n").unwrap();
+        let cfg = create_config(path, &[]);
+        assert_eq!(cfg.repl.viewport_height, 25);
+        assert!(!cfg.extensions.contains_key("repl"));
+    }
+
+    #[test]
+    fn repl_viewport_height_reads_file_and_override() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, "[repl]\nviewport_height = 10\n").unwrap();
+        assert_eq!(create_config(path.clone(), &[]).repl.viewport_height, 10);
+
+        let overrides = [("repl.viewport_height".to_owned(), "40".to_owned())];
+        assert_eq!(create_config(path, &overrides).repl.viewport_height, 40);
+    }
+
+    #[test]
+    fn repl_viewport_height_boundaries() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        for (value, expected) in [("0", 0), ("1", 1), ("65535", u16::MAX)] {
+            let overrides = [("repl.viewport_height".to_owned(), value.to_owned())];
+            assert_eq!(
+                create_config(path.clone(), &overrides).repl.viewport_height,
+                expected
+            );
+        }
+        // Values out of range or of the wrong type make the config invalid,
+        // and the defaults apply.
+        for value in ["-1", "65536", "tall"] {
+            let overrides = [("repl.viewport_height".to_owned(), value.to_owned())];
+            assert_eq!(
+                create_config(path.clone(), &overrides).repl.viewport_height,
+                25
+            );
+        }
     }
 }
