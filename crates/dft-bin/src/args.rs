@@ -72,7 +72,7 @@ pub struct DftArgs {
         long = "set",
         short = 's',
         global = true,
-        help = "Override a config value, e.g. --set flightsql_server.connection_url=http://localhost:50051. Can be repeated.",
+        help = "Override a config value, e.g. --set flightsql_client.url=http://localhost:50051. Can be repeated.",
         value_parser(parse_config_override),
         action = clap::ArgAction::Append
     )]
@@ -371,7 +371,7 @@ fn parse_command(command: &str) -> std::result::Result<String, String> {
 fn parse_config_override(pair: &str) -> std::result::Result<(String, String), String> {
     let (key, value) = pair.split_once('=').ok_or_else(|| {
         format!(
-            "Invalid config override: '{pair}'\n       Expected format: 'section.key=value', e.g. 'flightsql_server.connection_url=http://localhost:50051'"
+            "Invalid config override: '{pair}'\n       Expected format: 'section.key=value', e.g. 'flightsql_client.url=http://localhost:50051'"
         )
     })?;
     if key.trim().is_empty() {

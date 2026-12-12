@@ -83,13 +83,9 @@ Available metrics include:
 
 ## Configuration
 
-Set connection and execution parameters in your config file:
+Set the bind address with `dft serve-flightsql --addr` (default `127.0.0.1:50051`). Set execution parameters in your config file:
 
 ```toml
-[flightsql_server]
-# Server address
-connection_url = "http://localhost:50051"
-
 # Configure execution parameters
 [flightsql_server.execution.datafusion]
 target_partitions = 8

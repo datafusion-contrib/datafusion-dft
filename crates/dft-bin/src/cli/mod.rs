@@ -1382,9 +1382,7 @@ pub(crate) async fn create_execution_with_customizer(
             headers.extend(overrides.iter().cloned());
         }
         let ctx = FlightSQLContext::new(FlightSQLConfig::new(
-            cli.url
-                .clone()
-                .unwrap_or_else(|| cfg.connection_url.clone()),
+            cli.url.clone().unwrap_or_else(|| cfg.url.clone()),
             cfg.benchmark_iterations,
             cfg.auth.clone(),
             headers,

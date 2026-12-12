@@ -82,7 +82,7 @@ impl FlightSQLContext {
         cli_url: Option<String>,
         cli_headers: Option<HashMap<String, String>>,
     ) -> Result<()> {
-        let final_url = cli_url.unwrap_or(self.config.connection_url.clone());
+        let final_url = cli_url.unwrap_or(self.config.url.clone());
         info!("Connecting to FlightSQL host: {}", final_url);
         let channel = Channel::from_shared(final_url)?.connect().await;
         match channel {
