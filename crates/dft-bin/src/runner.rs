@@ -18,6 +18,7 @@
 //! [`DftRunner`]: extensible application runner for `dft` and downstream wrappers.
 
 use std::future::Future;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use clap::{CommandFactory, Parser};
@@ -29,8 +30,8 @@ use datafusion_app::local::ExecutionContext;
 #[cfg(feature = "http")]
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
-use crate::args::{Command, DftArgs};
-use crate::config::{create_config, AppConfig};
+use crate::args::{Command, ConfigCommand, DftArgs};
+use crate::config::{create_config, get_config_values, set_config_value, AppConfig};
 use crate::execution::ExecutionCustomizer;
 use crate::repl::{ReplCommand, ReplCommandContext, ReplCommandOutput};
 #[cfg(any(feature = "flightsql", feature = "http"))]
@@ -60,6 +61,7 @@ use crate::{cli, repl, tpch};
 #[derive(Clone, Default)]
 pub struct DftRunner {
     customizer: ExecutionCustomizer,
+    config_path: Option<PathBuf>,
 }
 
 impl DftRunner {
@@ -71,11 +73,29 @@ impl DftRunner {
     /// Override the application name used for shell completions, the inline REPL
     /// prompt/banner, and the internal application metadata table.
     ///
-    /// Note that default config and data paths remain under `~/.config/dft` unless
-    /// overridden via `--config` or config settings.
+    /// Default config and data paths stay under `~/.config/dft` unless you call
+    /// [`Self::with_config_path`] or pass `--config`.
     pub fn with_app_name(mut self, name: impl Into<String>) -> Self {
         self.customizer.app_name = name.into();
         self
+    }
+
+    /// Set the default configuration file path for this runner.
+    ///
+    /// Wrappers can point to any application-specific file instead of
+    /// `~/.config/dft/config.toml`. An explicit `--config` CLI flag still overrides
+    /// this path.
+    pub fn with_config_path(mut self, path: impl Into<PathBuf>) -> Self {
+        self.config_path = Some(path.into());
+        self
+    }
+
+    /// Resolve the effective configuration file path for `cli`.
+    ///
+    /// Precedence: explicit `--config` argument, then [`Self::with_config_path`],
+    /// then the default `<data_dir>/config.toml`.
+    pub fn resolve_config_path(&self, cli: &DftArgs) -> PathBuf {
+        cli.config_path_or(self.config_path.as_deref())
     }
 
     /// Register a custom [`Extension`] that will be applied in every execution mode
@@ -166,7 +186,20 @@ impl DftRunner {
     /// Useful when a downstream wrapper flattens [`DftArgs`] into its own
     /// `#[derive(clap::Parser)]` struct.
     pub fn run_with_args(self, cli: DftArgs) -> Result<()> {
-        let cfg = create_config(cli.config_path(), cli.set.as_deref().unwrap_or_default());
+        if cli.repl && cli.command.is_some() {
+            return Err(color_eyre::eyre::eyre!(
+                "--repl cannot be combined with a subcommand"
+            ));
+        }
+
+        if let Some(Command::Config { command }) = &cli.command {
+            return self.run_config_command(&cli, command);
+        }
+
+        let cfg = create_config(
+            self.resolve_config_path(&cli),
+            cli.set.as_deref().unwrap_or_default(),
+        );
         self.run_with_args_and_config(cli, cfg)
     }
 
@@ -182,6 +215,10 @@ impl DftRunner {
         if let Some(format) = cli.print_format_options {
             cli::print_format_options(format);
             return Ok(());
+        }
+
+        if let Some(Command::Config { command }) = &cli.command {
+            return self.run_config_command(&cli, command);
         }
 
         if let Some(Command::Completions { shell }) = cli.command {
@@ -206,8 +243,30 @@ impl DftRunner {
         runtime.block_on(self.run_async(cli, cfg))
     }
 
+    fn run_config_command(&self, cli: &DftArgs, command: &ConfigCommand) -> Result<()> {
+        let config_path = self.resolve_config_path(cli);
+        match command {
+            ConfigCommand::Get { keys } => {
+                let output =
+                    get_config_values(&config_path, cli.set.as_deref().unwrap_or_default(), keys)?;
+                if !output.is_empty() {
+                    println!("{output}");
+                }
+                Ok(())
+            }
+            ConfigCommand::Set { key, value } => {
+                let stored = set_config_value(&config_path, key, value)?;
+                println!("Updated {}: {key} = {stored}", config_path.display());
+                Ok(())
+            }
+        }
+    }
+
     /// Run the application asynchronously inside an existing Tokio runtime.
     pub async fn run_async(self, cli: DftArgs, cfg: AppConfig) -> Result<()> {
+        if let Some(Command::Config { command }) = &cli.command {
+            return self.run_config_command(&cli, command);
+        }
         if should_init_env_logger(&cli) {
             let _ = env_logger::try_init();
         }
@@ -446,5 +505,68 @@ mod tests {
             WrapperArgs::try_parse_from(["my-dft", "--custom-flag", "-c", "SELECT 1"]).unwrap();
         assert!(parsed.custom_flag);
         assert_eq!(parsed.dft.commands, vec!["SELECT 1"]);
+    }
+
+    #[test]
+    fn runner_with_config_path_resolution_and_config_subcommand() {
+        let dir = tempfile::tempdir().unwrap();
+        let custom_path = dir.path().join("my-app").join("settings.toml");
+        let cli_override_path = dir.path().join("override.toml");
+
+        let runner = DftRunner::new()
+            .with_app_name("my-app")
+            .with_config_path(&custom_path);
+
+        // Without --config, runner resolves to with_config_path.
+        let args = DftArgs::try_parse_from(["my-app", "config", "get"]).unwrap();
+        assert_eq!(runner.resolve_config_path(&args), custom_path);
+
+        // Explicit --config overrides with_config_path.
+        let args_override = DftArgs::try_parse_from([
+            "my-app",
+            "--config",
+            cli_override_path.to_str().unwrap(),
+            "config",
+            "get",
+        ])
+        .unwrap();
+        assert_eq!(
+            runner.resolve_config_path(&args_override),
+            cli_override_path
+        );
+
+        // Default runner without with_config_path uses DftArgs::config_path.
+        let default_runner = DftRunner::new();
+        assert_eq!(
+            default_runner.resolve_config_path(&args),
+            args.config_path()
+        );
+
+        // Running `config set` writes to the configured runner path.
+        let set_args =
+            DftArgs::try_parse_from(["my-app", "config", "set", "repl.viewport_height", "33"])
+                .unwrap();
+        runner.clone().run_with_args(set_args).unwrap();
+        assert!(custom_path.exists());
+        assert!(!cli_override_path.exists());
+        assert_eq!(
+            create_config(custom_path.clone(), &[]).repl.viewport_height,
+            33
+        );
+
+        // Running `config get` via runner succeeds against the configured path.
+        let get_args = DftArgs::try_parse_from([
+            "my-app",
+            "config",
+            "get",
+            "repl.viewport_height",
+            "cli.execution.benchmark_iterations",
+        ])
+        .unwrap();
+        runner.clone().run_with_args(get_args).unwrap();
+
+        // --repl combined with config subcommand returns an error.
+        let invalid_args = DftArgs::try_parse_from(["my-app", "--repl", "config", "get"]).unwrap();
+        assert!(runner.run_with_args(invalid_args).is_err());
     }
 }

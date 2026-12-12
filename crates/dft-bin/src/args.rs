@@ -229,21 +229,40 @@ impl std::fmt::Display for Format {
 }
 
 impl DftArgs {
-    pub fn config_path(&self) -> PathBuf {
+    /// Return the configuration file path explicitly set on the command line.
+    pub fn explicit_config_path(&self) -> Option<PathBuf> {
         #[cfg(feature = "flightsql")]
         if let Some(Command::ServeFlightSql {
             config: Some(cfg), ..
         }) = &self.command
         {
-            return Path::new(cfg).to_path_buf();
+            return Some(PathBuf::from(cfg));
         }
-        if let Some(config) = self.config.as_ref() {
-            Path::new(config).to_path_buf()
-        } else {
-            let mut config = get_data_dir();
-            config.push("config.toml");
-            config
+        #[cfg(feature = "http")]
+        if let Some(Command::ServeHttp {
+            config: Some(cfg), ..
+        }) = &self.command
+        {
+            return Some(PathBuf::from(cfg));
         }
+        self.config.as_ref().map(PathBuf::from)
+    }
+
+    /// Resolve the configuration file path with an optional runner default.
+    pub fn config_path_or(&self, default_path: Option<&Path>) -> PathBuf {
+        if let Some(path) = self.explicit_config_path() {
+            return path;
+        }
+        if let Some(default_path) = default_path {
+            return default_path.to_path_buf();
+        }
+        let mut config = get_data_dir();
+        config.push("config.toml");
+        config
+    }
+
+    pub fn config_path(&self) -> PathBuf {
+        self.config_path_or(None)
     }
 }
 
@@ -339,6 +358,31 @@ pub enum Command {
         /// Target shell for completion script generation
         #[arg(value_enum)]
         shell: Shell,
+    },
+    /// View or update configuration values
+    Config {
+        #[clap(subcommand)]
+        command: ConfigCommand,
+    },
+}
+
+/// Subcommands for reading and updating configuration values.
+#[derive(Clone, Debug, Subcommand)]
+pub enum ConfigCommand {
+    /// Show one or more configuration parameters (or all parameters when omitted)
+    Get {
+        /// Dot-separated configuration keys to display (for example, `repl.viewport_height`)
+        #[arg(value_name = "KEY")]
+        keys: Vec<String>,
+    },
+    /// Update a configuration parameter in the config file
+    Set {
+        /// Dot-separated configuration key to update (for example, `repl.viewport_height`)
+        #[arg(value_name = "KEY")]
+        key: String,
+        /// Value to assign to the key
+        #[arg(value_name = "VALUE", allow_hyphen_values = true)]
+        value: String,
     },
 }
 

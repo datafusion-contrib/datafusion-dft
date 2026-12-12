@@ -42,6 +42,26 @@ You can specify a different config file with the `--config` parameter:
 dft --config /path/to/custom/config.toml
 ```
 
+### Reading and Updating Config Values
+
+Use the `config` subcommand to inspect effective settings or update the config file:
+
+```bash
+# Show the full effective configuration
+dft config get
+
+# Show one or more configuration parameters
+dft config get repl.viewport_height cli.execution.benchmark_iterations
+
+# Show a full section
+dft config get repl
+
+# Update a parameter in the config file (creates the file and parent directories if needed)
+dft config set repl.viewport_height 40
+```
+
+Pass `--config /path/to/config.toml` to read or update a non-default config file. Use quoted segments for keys that contain literal dots (for example, `dft config set 'shared.datafusion."datafusion.execution.batch_size"' 4096`).
+
 ### Overriding Config Values on the Command Line
 
 Individual config values can be overridden without editing the config file using the `--set` (or `-s`) parameter. It takes a `section.key=value` pair and can be repeated to override multiple values:

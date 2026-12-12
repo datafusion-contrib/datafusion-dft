@@ -124,3 +124,159 @@ fn test_flightsql_url_option_replaces_host() {
         .failure()
         .stderr(contains_str("unexpected argument '--host'"));
 }
+
+#[test]
+fn test_config_subcommand_get_and_set() {
+    let tempdir = tempfile::tempdir().unwrap();
+    let cfg_path = tempdir.path().join("custom").join("config.toml");
+
+    // Get defaults when the file does not exist yet.
+    Command::cargo_bin("dft")
+        .unwrap()
+        .args([
+            "--config",
+            cfg_path.to_str().unwrap(),
+            "config",
+            "get",
+            "repl.viewport_height",
+            "cli.execution.benchmark_iterations",
+        ])
+        .assert()
+        .success()
+        .stdout(contains_str(
+            "repl.viewport_height = 25\ncli.execution.benchmark_iterations = 10",
+        ));
+
+    // Set updates and creates the file and missing parent directories.
+    Command::cargo_bin("dft")
+        .unwrap()
+        .args([
+            "config",
+            "set",
+            "--config",
+            cfg_path.to_str().unwrap(),
+            "repl.viewport_height",
+            "42",
+        ])
+        .assert()
+        .success()
+        .stdout(contains_str("repl.viewport_height = 42"));
+
+    // Set a second parameter and negative extension value; previous keys remain intact.
+    Command::cargo_bin("dft")
+        .unwrap()
+        .args([
+            "--config",
+            cfg_path.to_str().unwrap(),
+            "config",
+            "set",
+            "my_ext.offset",
+            "-5",
+        ])
+        .assert()
+        .success()
+        .stdout(contains_str("my_ext.offset = -5"));
+
+    // Verify multiple keys via `config get`.
+    Command::cargo_bin("dft")
+        .unwrap()
+        .args([
+            "--config",
+            cfg_path.to_str().unwrap(),
+            "config",
+            "get",
+            "repl.viewport_height",
+            "my_ext.offset",
+        ])
+        .assert()
+        .success()
+        .stdout(contains_str(
+            "repl.viewport_height = 42\nmy_ext.offset = -5",
+        ));
+
+    // Verify full config output when no keys are given.
+    Command::cargo_bin("dft")
+        .unwrap()
+        .args(["--config", cfg_path.to_str().unwrap(), "config", "get"])
+        .assert()
+        .success()
+        .stdout(contains_str("[repl]\nviewport_height = 42"))
+        .stdout(contains_str("[my_ext]\noffset = -5"));
+
+    // Verify `--set` overrides apply to `config get` without mutating the file.
+    Command::cargo_bin("dft")
+        .unwrap()
+        .args([
+            "--config",
+            cfg_path.to_str().unwrap(),
+            "--set",
+            "repl.viewport_height=19",
+            "config",
+            "get",
+            "repl.viewport_height",
+        ])
+        .assert()
+        .success()
+        .stdout(contains_str("repl.viewport_height = 19"));
+
+    Command::cargo_bin("dft")
+        .unwrap()
+        .args([
+            "--config",
+            cfg_path.to_str().unwrap(),
+            "config",
+            "get",
+            "repl.viewport_height",
+        ])
+        .assert()
+        .success()
+        .stdout(contains_str("repl.viewport_height = 42"));
+}
+
+#[test]
+fn test_config_subcommand_errors() {
+    let tempdir = tempfile::tempdir().unwrap();
+    let cfg_path = tempdir.path().join("config.toml");
+    std::fs::write(&cfg_path, "[repl]\nviewport_height = 25\n").unwrap();
+
+    // Missing key returns failure.
+    Command::cargo_bin("dft")
+        .unwrap()
+        .args([
+            "--config",
+            cfg_path.to_str().unwrap(),
+            "config",
+            "get",
+            "does.not.exist",
+        ])
+        .assert()
+        .failure()
+        .stderr(contains_str("Config key not found: does.not.exist"));
+
+    // Invalid value fails and leaves file untouched.
+    Command::cargo_bin("dft")
+        .unwrap()
+        .args([
+            "--config",
+            cfg_path.to_str().unwrap(),
+            "config",
+            "set",
+            "repl.viewport_height",
+            "not_a_number",
+        ])
+        .assert()
+        .failure()
+        .stderr(contains_str("Invalid value for 'repl.viewport_height'"));
+    assert_eq!(
+        std::fs::read_to_string(&cfg_path).unwrap(),
+        "[repl]\nviewport_height = 25\n"
+    );
+
+    // Combining --repl with config subcommand fails.
+    Command::cargo_bin("dft")
+        .unwrap()
+        .args(["--repl", "config", "get"])
+        .assert()
+        .failure()
+        .stderr(contains_str("--repl cannot be combined with a subcommand"));
+}
