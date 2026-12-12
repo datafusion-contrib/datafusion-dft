@@ -238,7 +238,7 @@ fn main() -> color_eyre::Result<()> {
 }
 ```
 
-`with_config_path` sets the default config file used for normal execution as well as `config get` and `config set`. An explicit `--config` CLI flag still overrides it. The default DDL file (`ddl.sql`) is in the same directory as the resolved config file. Call `DftRunner::resolve_config_path(&args)` to inspect the resolved path when using `run_with_args_and_config`.
+`with_config_path` sets the default config file used for normal execution as well as `config get` and `config set`. An explicit `--config` CLI flag still overrides it. The default DDL file (`ddl.sql`) and the inline REPL history (`repl-history.toml`) are in the same directory as the resolved config file. Call `DftRunner::resolve_config_path(&args)` to inspect the resolved path when using `run_with_args_and_config`.
 
 ## Execution Modes and Lower-Level Embedding
 

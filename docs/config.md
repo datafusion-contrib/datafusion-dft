@@ -74,7 +74,7 @@ Overrides are applied on top of the config file (creating any missing sections),
 
 ## Execution Config
 
-The execution config defines query execution properties for each app (such as `shared`, `cli`, `flightsql_server`, or `http_server`; the FlightSQL client does not execute queries locally and has no execution config). You can configure `ObjectStore`s and the path of a DDL file to run with `--run-ddl`.
+The execution config defines query execution properties for each app (such as `shared`, `cli`, `flightsql_server`, or `http_server`; the FlightSQL client does not execute queries locally and has no execution config). You can configure `ObjectStore`s and the path of a DDL file to run with `--run-ddl`. The examples below use `[shared]`. To set a value for one app only, use that app's `execution` table, for example `[cli.execution]`, `[flightsql_server.execution]` or `[[http_server.execution.object_store.s3]]`.
 
 ### S3 Object Store Configuration
 
@@ -83,7 +83,7 @@ There are multiple ways to configure S3 credentials:
 #### Option 1: Static Credentials (Existing behavior)
 
 ```toml
-[[execution.object_store.s3]]
+[[shared.object_store.s3]]
 bucket_name = "my_bucket"
 object_store_url = "s3://my_bucket"
 aws_endpoint = "https://s3.amazonaws.com"
@@ -98,7 +98,7 @@ aws_allow_http = false
 Enable automatic credential resolution from environment variables, `~/.aws/credentials`, IAM roles, or EKS service accounts:
 
 ```toml
-[[execution.object_store.s3]]
+[[shared.object_store.s3]]
 bucket_name = "my_bucket"
 object_store_url = "s3://my_bucket"
 use_credential_chain = true
@@ -117,7 +117,7 @@ When `use_credential_chain = true`, credentials are resolved in this order:
 Use credential chain but override specific settings like endpoint:
 
 ```toml
-[[execution.object_store.s3]]
+[[shared.object_store.s3]]
 bucket_name = "my_bucket"
 object_store_url = "s3://my_bucket"
 use_credential_chain = true
@@ -130,7 +130,7 @@ aws_allow_http = false
 And define a custom DDL path like so. The default is `ddl.sql` in the same directory as the config file (`~/.config/dft/ddl.sql` for the default config). A section-specific `execution` table without `ddl_path` uses the `[shared]` value.
 
 ```toml
-[execution]
+[shared]
 ddl_path = "/path/to/my/ddl.sql"
 ```
 
@@ -139,14 +139,14 @@ Multiple `ObjectStore`s can be defined in the config file. In the future datafus
 Set the number of iterations for benchmarking queries (10 is the default).
 
 ```toml
-[execution]
+[shared]
 benchmark_iterations = 10
 ```
 
 With the `net` feature enabled, the MaxMind-format (`.mmdb`) database used by the single-argument form of the `geoip` function can be configured (the `GEOIP_DB` environment variable takes precedence over this value).
 
 ```toml
-[execution.net]
+[shared.net]
 geoip_db_path = "/path/to/GeoLite2-City.mmdb"
 ```
 

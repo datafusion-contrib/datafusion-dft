@@ -184,7 +184,7 @@ LOCATION 's3://bucket/delta_table';
 - **CLI and REPL**: Add `--run-ddl` flag to execute DDL before your query or session
 - **Custom Path**: Configure a custom DDL path in your config file
   ```toml
-  [execution]
+  [shared]
   ddl_path = "/path/to/my/ddl.sql"
   ```
 

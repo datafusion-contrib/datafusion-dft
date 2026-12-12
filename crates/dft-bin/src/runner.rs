@@ -355,7 +355,8 @@ impl DftRunner {
         if !cli.files.is_empty() || !cli.commands.is_empty() {
             cli::try_run_with_customizer(cli, cfg, &self.customizer).await?;
         } else {
-            repl::try_run_with_customizer(cli, cfg, &self.customizer).await?;
+            let config_path = self.resolve_config_path(&cli);
+            repl::try_run_with_customizer(cli, cfg, &self.customizer, &config_path).await?;
         }
 
         Ok(())
