@@ -45,7 +45,7 @@ use history::History;
 use input::split_statements;
 use ui::InlineTerminal;
 
-const HELP: &str = "End SQL with ;. Enter continues incomplete SQL. Alt+Enter inserts a newline.\nUp/Down: history at editor boundaries. Ctrl+R: search history.\nCtrl+C: clear input or cancel execution. Ctrl+D: exit with empty input.\n\\q: quit. \\?: help. \\update SQL;: FlightSQL statement-update request.\n/name [args]: run a custom command.\nRemote cancellation stops result consumption; server work can continue.";
+const HELP: &str = "End SQL with ;. Enter continues incomplete SQL. Alt+Enter inserts a newline.\nUp/Down: history at editor boundaries. Ctrl+R: search history.\nCtrl+C: clear input or cancel execution. Ctrl+D: exit with empty input.\n\\q: quit. \\?: help. \\update SQL;: FlightSQL statement-update request.\n\\name [args]: run a custom command.\nRemote cancellation stops result consumption; server work can continue.";
 
 /// A bounded channel keeps query execution from buffering unlimited results
 /// while the terminal renders. A task owns all statement futures and streams.
@@ -306,7 +306,7 @@ pub async fn run_with_execution(
 }
 
 /// Run the inline SQL REPL using a caller-constructed [`AppExecution`] and
-/// custom `/name` commands.
+/// custom `\\name` commands.
 pub async fn run_with_execution_and_commands(
     args: DftArgs,
     config: AppConfig,
@@ -468,29 +468,26 @@ async fn run_with_execution_and_name(
                                     editor = self::editor("");
                                     continue;
                                 }
-                                if let Some((name, command_args)) = command::parse(trimmed) {
-                                    let Some(command) = command::find(commands, name) else {
-                                        terminal.write(&format!("Unknown command /{name}. Use \\? for help."))?;
-                                        editor = self::editor("");
-                                        continue;
-                                    };
-                                    terminal.write(&format!("{} {trimmed}", prompt.trim_end()))?;
-                                    history.push(trimmed.to_owned());
-                                    if let Err(error) = history.save(&history_path) {
-                                        terminal.write(&format!("Cannot save history: {error}"))?;
-                                    }
-                                    editor = self::editor("");
-                                    running = Some(Running::start(execution.clone(), args.clone(), config.clone(), Work::Command { command: command.clone(), args: command_args.to_owned() }));
-                                    continue;
-                                }
                                 let (sql, update) = match trimmed.strip_prefix("\\update ") {
                                     Some(sql) => (sql, true),
                                     None => (text.as_str(), false),
                                 };
-                                if trimmed.starts_with('\\') && !update {
-                                    terminal.write("Unknown command. Use \\? for help.")?;
-                                    editor = self::editor("");
-                                    continue;
+                                if !update {
+                                    if let Some((name, command_args)) = command::parse(trimmed) {
+                                        let Some(command) = command::find(commands, name) else {
+                                            terminal.write(&format!("Unknown command \\{name}. Use \\? for help."))?;
+                                            editor = self::editor("");
+                                            continue;
+                                        };
+                                        terminal.write(&format!("{} {trimmed}", prompt.trim_end()))?;
+                                        history.push(trimmed.to_owned());
+                                        if let Err(error) = history.save(&history_path) {
+                                            terminal.write(&format!("Cannot save history: {error}"))?;
+                                        }
+                                        editor = self::editor("");
+                                        running = Some(Running::start(execution.clone(), args.clone(), config.clone(), Work::Command { command: command.clone(), args: command_args.to_owned() }));
+                                        continue;
+                                    }
                                 }
                                 let (statements, tail) = split_statements(sql);
                                 if statements.is_empty() {
@@ -580,14 +577,33 @@ mod tests {
 
     #[test]
     fn parses_commands() {
-        assert_eq!(command::parse("/tables"), Some(("tables", "")));
-        assert_eq!(command::parse("/use  my db ;"), Some(("use", "my db")));
+        assert_eq!(command::parse("\\tables"), Some(("tables", "")));
+        assert_eq!(command::parse("\\tables;"), Some(("tables", "")));
+        assert_eq!(command::parse("\\use  my db ;"), Some(("use", "my db")));
+        assert_eq!(command::parse("\\use\tmy db"), Some(("use", "my db")));
+        assert_eq!(command::parse("\\"), Some(("", "")));
+        assert_eq!(command::parse("\\表 ✓"), Some(("表", "✓")));
+        assert_eq!(command::parse("/tables"), None);
         assert_eq!(command::parse("/* comment */ SELECT 1;"), None);
         assert_eq!(command::parse("SELECT 1 / 2;"), None);
-        assert!(ReplCommand::try_new("", "", |_| async { Ok(ReplCommandOutput::None) }).is_err());
-        assert!(
-            ReplCommand::try_new("a b", "", |_| async { Ok(ReplCommandOutput::None) }).is_err()
-        );
+        assert_eq!(command::parse("SELECT '\\x';"), None);
+        assert_eq!(command::parse(""), None);
+    }
+
+    #[test]
+    fn validates_command_names() {
+        let new =
+            |name: &str| ReplCommand::try_new(name, "", |_| async { Ok(ReplCommandOutput::None) });
+        for name in [
+            "", "\\", "a b", "a\tb", "a;", "q", "?", "update", "\\q", "\\update",
+        ] {
+            assert!(new(name).is_err(), "{name:?}");
+        }
+        assert_eq!(new("\\tables").unwrap().name(), "tables");
+        assert_eq!(new("a*").unwrap().name(), "a*");
+        assert_eq!(new("Q").unwrap().name(), "Q");
+        assert_eq!(new("updates").unwrap().name(), "updates");
+        assert_eq!(new("/tables").unwrap().name(), "/tables");
     }
 
     #[tokio::test]
@@ -597,7 +613,7 @@ mod tests {
                 .await
                 .unwrap();
         let commands = [
-            ReplCommand::try_new("/echo", "old", |_| async { Ok(ReplCommandOutput::None) })
+            ReplCommand::try_new("\\echo", "old", |_| async { Ok(ReplCommandOutput::None) })
                 .unwrap(),
             ReplCommand::try_new("echo", "Print arguments", |ctx| async move {
                 Ok(ReplCommandOutput::Text(ctx.args().to_owned()))
@@ -622,7 +638,7 @@ mod tests {
         ];
         assert_eq!(
             command::help(&commands).unwrap(),
-            "/echo: Print arguments\n/view: Create and read a view\n/draft: Draft SQL\n/fail: Fail"
+            "\\echo: Print arguments\n\\view: Create and read a view\n\\draft: Draft SQL\n\\fail: Fail"
         );
         assert!(command::find(&commands, "missing").is_none());
 

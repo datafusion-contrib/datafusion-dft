@@ -104,7 +104,7 @@ impl DftRunner {
         self
     }
 
-    /// Register a custom inline REPL command invoked as `/name [args]`.
+    /// Register a custom inline REPL command invoked as `\\name [args]`.
     ///
     /// The handler receives the text after the command name and the REPL's
     /// [`AppExecution`](crate::AppExecution), and returns text to print, SQL to
@@ -125,7 +125,8 @@ impl DftRunner {
     ///
     /// # Errors
     ///
-    /// Returns an error if `name` is empty or contains whitespace, `;` or `*`.
+    /// Returns an error if `name` is empty, contains whitespace or `;`, or is
+    /// the name of a built-in command (`q`, `?` or `update`).
     pub fn with_repl_command<F, Fut>(
         mut self,
         name: impl Into<String>,
