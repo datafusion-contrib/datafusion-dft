@@ -52,7 +52,7 @@ pub mod server;
 pub mod test_utils;
 pub mod tpch;
 
-pub use args::DftArgs;
+pub use args::{ConfigCommand, DftArgs};
 pub use config::AppConfig;
 pub use datafusion;
 pub use datafusion_app;

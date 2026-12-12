@@ -17,20 +17,24 @@
 
 //! Configuration management handling
 
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 #[cfg(any(feature = "flightsql", feature = "http"))]
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
+use color_eyre::eyre::{eyre, WrapErr};
+use color_eyre::Result;
 use datafusion_app::config::ExecutionConfig;
 use directories::{ProjectDirs, UserDirs};
 use lazy_static::lazy_static;
 use log::{debug, error};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 #[cfg(any(feature = "flightsql", feature = "http"))]
 use datafusion_app::config::AuthConfig;
-use std::collections::HashMap;
 use url::Url;
 
 lazy_static! {
@@ -64,14 +68,14 @@ pub fn get_data_dir() -> PathBuf {
     }
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct CliConfig {
     #[serde(default = "default_execution_config")]
     pub execution: ExecutionConfig,
 }
 
 /// Settings for the inline SQL REPL.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct ReplConfig {
     /// Number of terminal rows reserved for the inline editor viewport.
     #[serde(default = "default_repl_viewport_height")]
@@ -91,7 +95,7 @@ fn default_repl_viewport_height() -> u16 {
 }
 
 #[cfg(feature = "flightsql")]
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct FlightSQLServerConfig {
     #[serde(default = "default_execution_config")]
     pub execution: ExecutionConfig,
@@ -101,11 +105,11 @@ pub struct FlightSQLServerConfig {
     pub auth: AuthConfig,
     /// Maximum size (in bytes) of a decoded gRPC message received by the server.
     /// Defaults to tonic's default (4MB) when unset.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_decoding_message_size: Option<usize>,
     /// Maximum size (in bytes) of an encoded gRPC message sent by the server.
     /// Defaults to tonic's default (4MB) when unset.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_encoding_message_size: Option<usize>,
 }
 
@@ -123,7 +127,7 @@ impl Default for FlightSQLServerConfig {
 }
 
 #[cfg(feature = "flightsql")]
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct FlightSQLClientConfig {
     /// Connection lifetime for the inline SQL prompt.
     #[serde(default)]
@@ -136,15 +140,15 @@ pub struct FlightSQLClientConfig {
     pub auth: AuthConfig,
     #[serde(default = "default_headers")]
     pub headers: HashMap<String, String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub headers_file: Option<PathBuf>,
     /// Maximum size (in bytes) of a decoded gRPC message received by the client.
     /// Defaults to tonic's default (4MB) when unset.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_decoding_message_size: Option<usize>,
     /// Maximum size (in bytes) of an encoded gRPC message sent by the client.
     /// Defaults to tonic's default (4MB) when unset.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_encoding_message_size: Option<usize>,
 }
 
@@ -166,7 +170,7 @@ impl Default for FlightSQLClientConfig {
 
 /// REPL FlightSQL connection policy. Queries are never automatically retried.
 #[cfg(feature = "flightsql")]
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum ConnectionMode {
     #[default]
@@ -175,7 +179,7 @@ pub enum ConnectionMode {
 }
 
 #[cfg(feature = "http")]
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct HttpServerConfig {
     #[serde(default = "default_execution_config")]
     pub execution: ExecutionConfig,
@@ -202,7 +206,7 @@ impl Default for HttpServerConfig {
     }
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct AppConfig {
     #[serde(default)]
     pub shared: ExecutionConfig,
@@ -245,7 +249,7 @@ fn default_execution_config() -> ExecutionConfig {
     ExecutionConfig::default()
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct DbConfig {
     #[serde(default = "default_db_path")]
     pub path: Url,
@@ -348,39 +352,201 @@ pub fn create_config(config_path: PathBuf, overrides: &[(String, String)]) -> Ap
     }
 }
 
-/// Apply a single `section.key=value` override onto a parsed TOML document,
-/// creating intermediate tables as needed. Values are inferred as bool, int,
-/// float, or string (in that order).
+/// Parse a dotted configuration key path into ordered key segments.
+///
+/// Segments split on `.` outside single or double quotes. Quoted segments
+/// allow literal dots in key names.
+pub fn parse_key_path(key_path: &str) -> std::result::Result<Vec<String>, String> {
+    if key_path.is_empty() {
+        return Err("Config key cannot be empty".to_string());
+    }
+
+    let mut segments = Vec::new();
+    let mut chars = key_path.chars().peekable();
+
+    loop {
+        let segment = match chars.peek().copied() {
+            Some('"') => {
+                chars.next();
+                let mut buf = String::new();
+                let mut closed = false;
+                while let Some(ch) = chars.next() {
+                    if ch == '"' {
+                        closed = true;
+                        break;
+                    }
+                    if ch == '\\' {
+                        match chars.next() {
+                            Some('"') => buf.push('"'),
+                            Some('\\') => buf.push('\\'),
+                            Some(other) => {
+                                return Err(format!(
+                                    "Invalid escape '\\{other}' in config key '{key_path}'"
+                                ));
+                            }
+                            None => {
+                                return Err(format!(
+                                    "Unterminated quote in config key '{key_path}'"
+                                ));
+                            }
+                        }
+                    } else {
+                        buf.push(ch);
+                    }
+                }
+                if !closed {
+                    return Err(format!("Unterminated quote in config key '{key_path}'"));
+                }
+                if buf.is_empty() {
+                    return Err(format!("Empty segment in config key '{key_path}'"));
+                }
+                match chars.peek().copied() {
+                    None | Some('.') => {}
+                    Some(other) => {
+                        return Err(format!(
+                            "Unexpected character '{other}' after quoted segment in config key '{key_path}'"
+                        ));
+                    }
+                }
+                buf
+            }
+            Some('\'') => {
+                chars.next();
+                let mut buf = String::new();
+                let mut closed = false;
+                for ch in chars.by_ref() {
+                    if ch == '\'' {
+                        closed = true;
+                        break;
+                    }
+                    buf.push(ch);
+                }
+                if !closed {
+                    return Err(format!("Unterminated quote in config key '{key_path}'"));
+                }
+                if buf.is_empty() {
+                    return Err(format!("Empty segment in config key '{key_path}'"));
+                }
+                match chars.peek().copied() {
+                    None | Some('.') => {}
+                    Some(other) => {
+                        return Err(format!(
+                            "Unexpected character '{other}' after quoted segment in config key '{key_path}'"
+                        ));
+                    }
+                }
+                buf
+            }
+            Some('.') | None => {
+                return Err(format!("Empty segment in config key '{key_path}'"));
+            }
+            Some(_) => {
+                let mut buf = String::new();
+                while let Some(ch) = chars.peek().copied() {
+                    if ch == '.' {
+                        break;
+                    }
+                    if ch == '"' || ch == '\'' {
+                        return Err(format!(
+                            "Unexpected quote in unquoted segment of config key '{key_path}'"
+                        ));
+                    }
+                    buf.push(ch);
+                    chars.next();
+                }
+                if buf.is_empty() {
+                    return Err(format!("Empty segment in config key '{key_path}'"));
+                }
+                buf
+            }
+        };
+
+        segments.push(segment);
+
+        match chars.next() {
+            None => break,
+            Some('.') => {
+                if chars.peek().is_none() {
+                    return Err(format!("Trailing dot in config key '{key_path}'"));
+                }
+            }
+            Some(_) => unreachable!("segment parser stops only at '.' or end"),
+        }
+    }
+
+    Ok(segments)
+}
+
+/// Apply a single `section.key=value` override onto a parsed TOML document.
+///
+/// Missing intermediate tables are created. Non-table ancestors are replaced.
 fn apply_config_override(
     root: &mut toml::Value,
     key_path: &str,
     raw_value: &str,
-) -> Result<(), String> {
-    let parts: Vec<&str> = key_path.split('.').filter(|p| !p.is_empty()).collect();
-    let (last, ancestors) = parts
+) -> std::result::Result<(), String> {
+    let segments = parse_key_path(key_path)?;
+    insert_toml_path(root, &segments, parse_override_value(raw_value), true)
+}
+
+/// Insert a value at `segments` in a TOML document using iterative traversal.
+fn insert_toml_path(
+    root: &mut toml::Value,
+    segments: &[String],
+    value: toml::Value,
+    overwrite_non_table: bool,
+) -> std::result::Result<(), String> {
+    let (last, ancestors) = segments
         .split_last()
-        .ok_or_else(|| format!("empty config override key: '{key_path}'"))?;
+        .ok_or_else(|| "Config key cannot be empty".to_string())?;
 
     let mut current = root;
+    let mut visited = Vec::with_capacity(ancestors.len());
     for part in ancestors {
         if current.as_table().is_none() {
-            *current = toml::Value::Table(Default::default());
+            if overwrite_non_table {
+                *current = toml::Value::Table(Default::default());
+            } else {
+                return Err(format!(
+                    "Cannot traverse '{}': value is not a table",
+                    visited.join(".")
+                ));
+            }
         }
+        visited.push(part.as_str());
         current = current
             .as_table_mut()
-            .expect("just ensured this is a table")
-            .entry(part.to_string())
+            .expect("table verified above")
+            .entry(part.clone())
             .or_insert_with(|| toml::Value::Table(Default::default()));
     }
+
     if current.as_table().is_none() {
-        *current = toml::Value::Table(Default::default());
+        if overwrite_non_table {
+            *current = toml::Value::Table(Default::default());
+        } else {
+            return Err(format!(
+                "Cannot traverse '{}': value is not a table",
+                visited.join(".")
+            ));
+        }
     }
+
     current
         .as_table_mut()
-        .expect("just ensured this is a table")
-        .insert(last.to_string(), parse_override_value(raw_value));
+        .expect("table verified above")
+        .insert(last.clone(), value);
 
     Ok(())
+}
+
+/// Look up a value at `segments` in a TOML document using iterative traversal.
+fn lookup_toml_value<'a>(root: &'a toml::Value, segments: &[String]) -> Option<&'a toml::Value> {
+    let mut current = root;
+    for part in segments {
+        current = current.as_table()?.get(part)?;
+    }
+    Some(current)
 }
 
 fn parse_override_value(raw: &str) -> toml::Value {
@@ -389,10 +555,206 @@ fn parse_override_value(raw: &str) -> toml::Value {
     } else if let Ok(i) = raw.parse::<i64>() {
         toml::Value::Integer(i)
     } else if let Ok(f) = raw.parse::<f64>() {
-        toml::Value::Float(f)
+        if f.is_finite() {
+            toml::Value::Float(f)
+        } else {
+            toml::Value::String(raw.to_string())
+        }
     } else {
         toml::Value::String(raw.to_string())
     }
+}
+
+/// Read and parse a TOML config file strictly.
+///
+/// Returns an empty TOML table when the file does not exist.
+pub fn load_config_toml(config_path: &Path) -> Result<toml::Value> {
+    if !config_path.exists() {
+        return Ok(toml::Value::Table(Default::default()));
+    }
+
+    let contents = std::fs::read_to_string(config_path)
+        .wrap_err_with(|| format!("Failed to read config file '{}'", config_path.display()))?;
+    let value: toml::Value = toml::from_str(&contents)
+        .wrap_err_with(|| format!("Failed to parse config file '{}'", config_path.display()))?;
+    if !value.is_table() {
+        return Err(eyre!(
+            "Config file '{}' must contain a TOML table",
+            config_path.display()
+        ));
+    }
+    Ok(value)
+}
+
+/// Format one or more effective configuration parameters from `config_path`.
+///
+/// When `keys` is empty, formats the complete effective configuration as TOML.
+/// Applies `overrides` before deserializing into [`AppConfig`].
+pub fn get_config_values(
+    config_path: &Path,
+    overrides: &[(String, String)],
+    keys: &[String],
+) -> Result<String> {
+    let mut raw_doc = load_config_toml(config_path)?;
+    for (key, value) in overrides {
+        apply_config_override(&mut raw_doc, key, value)
+            .map_err(|err| eyre!("Invalid config override '{key}={value}': {err}"))?;
+    }
+
+    let app_config: AppConfig = raw_doc.try_into().wrap_err_with(|| {
+        format!(
+            "Failed to deserialize config from '{}'",
+            config_path.display()
+        )
+    })?;
+    let effective = toml::Value::try_from(&app_config)
+        .wrap_err("Failed to serialize effective configuration")?;
+
+    if keys.is_empty() {
+        let rendered = toml::to_string_pretty(&effective)
+            .wrap_err("Failed to format configuration as TOML")?;
+        return Ok(rendered.trim_end_matches('\n').to_string());
+    }
+
+    let mut parsed_keys = Vec::with_capacity(keys.len());
+    for key in keys {
+        let segments = parse_key_path(key).map_err(|err| eyre!(err))?;
+        parsed_keys.push((key.as_str(), segments));
+    }
+
+    let mut missing = Vec::new();
+    let mut resolved = Vec::with_capacity(parsed_keys.len());
+    for (key, segments) in &parsed_keys {
+        match lookup_toml_value(&effective, segments) {
+            Some(value) => resolved.push((*key, segments.as_slice(), value)),
+            None => missing.push(*key),
+        }
+    }
+
+    if !missing.is_empty() {
+        return Err(eyre!("Config key not found: {}", missing.join(", ")));
+    }
+
+    let mut rendered_entries: Vec<(bool, String)> = Vec::with_capacity(resolved.len());
+    for (key, segments, value) in resolved {
+        let is_table_array = value
+            .as_array()
+            .is_some_and(|arr| !arr.is_empty() && arr.iter().all(toml::Value::is_table));
+        if value.is_table() || is_table_array {
+            let mut wrapped = value.clone();
+            for segment in segments.iter().rev() {
+                let mut map = toml::map::Map::new();
+                map.insert(segment.clone(), wrapped);
+                wrapped = toml::Value::Table(map);
+            }
+            let block = toml::to_string_pretty(&wrapped)
+                .wrap_err_with(|| format!("Failed to format config section '{key}'"))?;
+            rendered_entries.push((true, block.trim_end_matches('\n').to_string()));
+        } else {
+            rendered_entries.push((false, format!("{key} = {value}")));
+        }
+    }
+
+    let mut output = String::new();
+    for (idx, (is_block, text)) in rendered_entries.iter().enumerate() {
+        if idx > 0 {
+            let prev_is_block = rendered_entries[idx - 1].0;
+            if prev_is_block || *is_block {
+                output.push_str("\n\n");
+            } else {
+                output.push('\n');
+            }
+        }
+        output.push_str(text);
+    }
+
+    Ok(output)
+}
+
+/// Update a single configuration parameter in `config_path` and persist the file.
+///
+/// Validates the updated document against [`AppConfig`] before writing.
+/// Returns the stored TOML value.
+pub fn set_config_value(config_path: &Path, key: &str, raw_value: &str) -> Result<toml::Value> {
+    let segments = parse_key_path(key).map_err(|err| eyre!(err))?;
+    let existing = load_config_toml(config_path)?;
+    let parsed = parse_override_value(raw_value);
+
+    let mut candidate = existing.clone();
+    insert_toml_path(&mut candidate, &segments, parsed.clone(), false)
+        .map_err(|err| eyre!("Cannot set '{key}': {err}"))?;
+
+    let (final_doc, stored_value) = match candidate.clone().try_into::<AppConfig>() {
+        Ok(_) => (candidate, parsed),
+        Err(primary_err) => {
+            if !parsed.is_str() {
+                let string_value = toml::Value::String(raw_value.to_string());
+                let mut fallback = existing;
+                insert_toml_path(&mut fallback, &segments, string_value.clone(), false)
+                    .map_err(|err| eyre!("Cannot set '{key}': {err}"))?;
+                if fallback.clone().try_into::<AppConfig>().is_ok() {
+                    (fallback, string_value)
+                } else {
+                    return Err(eyre!("Invalid value for '{key}': {primary_err}"));
+                }
+            } else {
+                return Err(eyre!("Invalid value for '{key}': {primary_err}"));
+            }
+        }
+    };
+
+    let serialized =
+        toml::to_string_pretty(&final_doc).wrap_err("Failed to serialize updated configuration")?;
+    write_file_atomically(config_path, serialized.as_bytes())?;
+    Ok(stored_value)
+}
+
+fn write_file_atomically(path: &Path, contents: &[u8]) -> Result<()> {
+    static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| eyre!("Invalid config file path '{}'", path.display()))?;
+
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent).wrap_err_with(|| {
+                format!("Failed to create config directory '{}'", parent.display())
+            })?;
+        }
+    }
+
+    let existing_permissions = std::fs::metadata(path).ok().map(|meta| meta.permissions());
+    let seq = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let temp_name = format!(".{file_name}.{}.{seq}.tmp", std::process::id());
+    let temp_path = match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent.join(temp_name),
+        _ => PathBuf::from(temp_name),
+    };
+
+    let write_result = (|| -> std::io::Result<()> {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp_path)?;
+        file.write_all(contents)?;
+        file.sync_all()?;
+        drop(file);
+        if let Some(permissions) = existing_permissions {
+            let _ = std::fs::set_permissions(&temp_path, permissions);
+        }
+        std::fs::rename(&temp_path, path)?;
+        Ok(())
+    })();
+
+    if let Err(err) = write_result {
+        let _ = std::fs::remove_file(&temp_path);
+        return Err(err)
+            .wrap_err_with(|| format!("Failed to write config file '{}'", path.display()));
+    }
+
+    Ok(())
 }
 
 #[cfg(test)]
@@ -468,5 +830,320 @@ mod tests {
                 25
             );
         }
+    }
+
+    #[test]
+    fn parse_key_path_valid_and_invalid_inputs() {
+        assert_eq!(parse_key_path("repl").unwrap(), vec!["repl"]);
+        assert_eq!(
+            parse_key_path("cli.execution.benchmark_iterations").unwrap(),
+            vec!["cli", "execution", "benchmark_iterations"]
+        );
+        assert_eq!(
+            parse_key_path(r#"shared.datafusion."datafusion.execution.batch_size""#).unwrap(),
+            vec!["shared", "datafusion", "datafusion.execution.batch_size"]
+        );
+        assert_eq!(
+            parse_key_path("shared.datafusion.'datafusion.execution.batch_size'").unwrap(),
+            vec!["shared", "datafusion", "datafusion.execution.batch_size"]
+        );
+        assert_eq!(
+            parse_key_path(r#"ext."a\"b\\c".日本語"#).unwrap(),
+            vec!["ext", r#"a"b\c"#, "日本語"]
+        );
+
+        for invalid in [
+            "",
+            ".",
+            "..",
+            ".a",
+            "a.",
+            "a..b",
+            r#""""#,
+            "''",
+            r#"a."unclosed"#,
+            "a.'unclosed",
+            r#"a."b"c"#,
+            "a.'b'c",
+            r#"a"b"#,
+            "a'b",
+            r#"a."\x""#,
+        ] {
+            assert!(
+                parse_key_path(invalid).is_err(),
+                "expected invalid key path: {invalid}"
+            );
+        }
+    }
+
+    #[test]
+    fn get_config_values_handles_missing_and_empty_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("missing.toml");
+
+        let full = get_config_values(&missing, &[], &[]).unwrap();
+        assert!(full.contains("[repl]"));
+        assert!(full.contains("viewport_height = 25"));
+
+        let single =
+            get_config_values(&missing, &[], &["repl.viewport_height".to_string()]).unwrap();
+        assert_eq!(single, "repl.viewport_height = 25");
+
+        let empty = dir.path().join("empty.toml");
+        std::fs::write(&empty, "").unwrap();
+        let multi = get_config_values(
+            &empty,
+            &[],
+            &[
+                "repl.viewport_height".to_string(),
+                "cli.execution.benchmark_iterations".to_string(),
+                "repl.viewport_height".to_string(),
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            multi,
+            "repl.viewport_height = 25\ncli.execution.benchmark_iterations = 10\nrepl.viewport_height = 25"
+        );
+    }
+
+    #[test]
+    fn get_config_values_formats_sections_overrides_and_errors() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(
+            &path,
+            r#"
+            [repl]
+            viewport_height = 12
+
+            [custom_ext]
+            tags = ["a", "b"]
+            "#,
+        )
+        .unwrap();
+
+        let mixed = get_config_values(
+            &path,
+            &[("cli.execution.benchmark_iterations".into(), "7".into())],
+            &[
+                "repl".to_string(),
+                "cli.execution.benchmark_iterations".to_string(),
+                "custom_ext.tags".to_string(),
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            mixed,
+            "[repl]\nviewport_height = 12\n\ncli.execution.benchmark_iterations = 7\ncustom_ext.tags = [\"a\", \"b\"]"
+        );
+
+        let err = get_config_values(
+            &path,
+            &[],
+            &[
+                "repl.viewport_height".to_string(),
+                "missing.one".to_string(),
+                "repl.viewport_height.nested".to_string(),
+            ],
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("missing.one"));
+        assert!(err.contains("repl.viewport_height.nested"));
+
+        let broken = dir.path().join("broken.toml");
+        std::fs::write(&broken, "[repl\nviewport_height = ").unwrap();
+        assert!(get_config_values(&broken, &[], &[]).is_err());
+
+        // Passing a directory as config file returns an error.
+        assert!(get_config_values(dir.path(), &[], &[]).is_err());
+    }
+
+    #[test]
+    fn set_config_value_creates_updates_and_preserves_siblings() {
+        let dir = tempfile::tempdir().unwrap();
+        let nested_path = dir.path().join("nested").join("dir").join("config.toml");
+
+        let stored = set_config_value(&nested_path, "repl.viewport_height", "40").unwrap();
+        assert_eq!(stored, toml::Value::Integer(40));
+        assert!(nested_path.exists());
+
+        let stored =
+            set_config_value(&nested_path, "cli.execution.benchmark_iterations", "3").unwrap();
+        assert_eq!(stored, toml::Value::Integer(3));
+
+        // Verify both values persist and unrelated keys are preserved.
+        let out = get_config_values(
+            &nested_path,
+            &[],
+            &[
+                "repl.viewport_height".to_string(),
+                "cli.execution.benchmark_iterations".to_string(),
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            out,
+            "repl.viewport_height = 40\ncli.execution.benchmark_iterations = 3"
+        );
+    }
+
+    #[test]
+    fn set_config_value_handles_types_boundaries_unicode_and_quoted_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+
+        // Boundary integers for u16.
+        assert_eq!(
+            set_config_value(&path, "repl.viewport_height", "0").unwrap(),
+            toml::Value::Integer(0)
+        );
+        assert_eq!(
+            set_config_value(&path, "repl.viewport_height", "65535").unwrap(),
+            toml::Value::Integer(65535)
+        );
+
+        // Numeric string fallback for string-typed fields.
+        assert_eq!(
+            set_config_value(&path, "cli.execution.catalog.name", "12345").unwrap(),
+            toml::Value::String("12345".to_string())
+        );
+        assert_eq!(
+            set_config_value(
+                &path,
+                r#"shared.datafusion."datafusion.execution.batch_size""#,
+                "4096"
+            )
+            .unwrap(),
+            toml::Value::String("4096".to_string())
+        );
+
+        // Booleans, floats, i64 limits, non-finite float strings, empty/whitespace, Unicode.
+        assert_eq!(
+            set_config_value(&path, "ext.flag", "true").unwrap(),
+            toml::Value::Boolean(true)
+        );
+        assert_eq!(
+            set_config_value(&path, "ext.min_i64", &i64::MIN.to_string()).unwrap(),
+            toml::Value::Integer(i64::MIN)
+        );
+        assert_eq!(
+            set_config_value(&path, "ext.max_i64", &i64::MAX.to_string()).unwrap(),
+            toml::Value::Integer(i64::MAX)
+        );
+        assert_eq!(
+            set_config_value(&path, "ext.ratio", "-1.25").unwrap(),
+            toml::Value::Float(-1.25)
+        );
+        for non_finite in ["nan", "NaN", "inf", "-inf", "infinity"] {
+            assert_eq!(
+                set_config_value(&path, "ext.special", non_finite).unwrap(),
+                toml::Value::String(non_finite.to_string())
+            );
+        }
+        assert_eq!(
+            set_config_value(&path, "ext.empty", "").unwrap(),
+            toml::Value::String(String::new())
+        );
+        assert_eq!(
+            set_config_value(&path, "ext.spaces", "   ").unwrap(),
+            toml::Value::String("   ".to_string())
+        );
+        assert_eq!(
+            set_config_value(&path, "ext.unicode", "café\n日本語\t\u{0007}").unwrap(),
+            toml::Value::String("café\n日本語\t\u{0007}".to_string())
+        );
+
+        let batch_size = get_config_values(
+            &path,
+            &[],
+            &[r#"shared.datafusion."datafusion.execution.batch_size""#.to_string()],
+        )
+        .unwrap();
+        assert_eq!(
+            batch_size,
+            r#"shared.datafusion."datafusion.execution.batch_size" = "4096""#
+        );
+    }
+
+    #[test]
+    fn set_config_value_rejects_invalid_updates_without_modifying_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let original = "[repl]\nviewport_height = 25\n\n[ext]\nleaf = \"keep\"\n";
+        std::fs::write(&path, original).unwrap();
+
+        for (key, value) in [
+            ("repl.viewport_height", "-1"),
+            ("repl.viewport_height", "65536"),
+            ("repl.viewport_height", "tall"),
+            ("repl", "123"),
+            ("db.path", "not a valid url"),
+            ("ext.leaf.child", "1"),
+            ("", "1"),
+            ("a..b", "1"),
+        ] {
+            assert!(
+                set_config_value(&path, key, value).is_err(),
+                "expected error for {key}={value}"
+            );
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+        }
+
+        // Corrupt existing file must not be overwritten.
+        let corrupt = dir.path().join("corrupt.toml");
+        let bad_toml = "[repl\nviewport_height = 25";
+        std::fs::write(&corrupt, bad_toml).unwrap();
+        assert!(set_config_value(&corrupt, "repl.viewport_height", "10").is_err());
+        assert_eq!(std::fs::read_to_string(&corrupt).unwrap(), bad_toml);
+
+        // Directory target must fail cleanly.
+        assert!(set_config_value(dir.path(), "repl.viewport_height", "10").is_err());
+    }
+
+    #[test]
+    fn config_handles_deep_nesting_large_key_counts_and_concurrency() {
+        let dir = tempfile::tempdir().unwrap();
+
+        // Deeply nested extension path (50 levels).
+        let deep_path = dir.path().join("deep.toml");
+        let deep_key = (0..50)
+            .map(|i| format!("l{i}"))
+            .collect::<Vec<_>>()
+            .join(".");
+        set_config_value(&deep_path, &deep_key, "42").unwrap();
+        let got = get_config_values(&deep_path, &[], std::slice::from_ref(&deep_key)).unwrap();
+        assert_eq!(got, format!("{deep_key} = 42"));
+
+        // Large config with 1000 keys queried in a single call.
+        let large_path = dir.path().join("large.toml");
+        let mut toml_text = String::from("[bulk]\n");
+        let mut keys = Vec::with_capacity(1000);
+        for i in 0..1000 {
+            toml_text.push_str(&format!("k{i} = {i}\n"));
+            keys.push(format!("bulk.k{i}"));
+        }
+        std::fs::write(&large_path, toml_text).unwrap();
+        let rendered = get_config_values(&large_path, &[], &keys).unwrap();
+        assert_eq!(rendered.lines().count(), 1000);
+        assert!(rendered.starts_with("bulk.k0 = 0\n"));
+        assert!(rendered.ends_with("bulk.k999 = 999"));
+
+        // Concurrent atomic writes leave a valid TOML file with no temp leftovers.
+        let concurrent_path = dir.path().join("concurrent.toml");
+        std::fs::write(&concurrent_path, "[repl]\nviewport_height = 25\n").unwrap();
+        std::thread::scope(|scope| {
+            for i in 0..8u16 {
+                let path_ref = &concurrent_path;
+                scope.spawn(move || {
+                    set_config_value(path_ref, "repl.viewport_height", &(20 + i).to_string())
+                        .unwrap();
+                });
+            }
+        });
+        let parsed = load_config_toml(&concurrent_path).unwrap();
+        let height = parsed["repl"]["viewport_height"].as_integer().unwrap();
+        assert!((20..28).contains(&height));
     }
 }

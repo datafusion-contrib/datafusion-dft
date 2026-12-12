@@ -40,6 +40,10 @@ fn test_completions_all_supported_shells() {
             "Completion script for {shell} must include completions subcommand"
         );
         assert!(
+            stdout.contains("config"),
+            "Completion script for {shell} must include config subcommand"
+        );
+        assert!(
             stdout.contains("generate-tpch"),
             "Completion script for {shell} must include generate-tpch subcommand"
         );

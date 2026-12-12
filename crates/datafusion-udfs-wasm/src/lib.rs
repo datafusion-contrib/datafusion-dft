@@ -30,11 +30,11 @@ use datafusion::{
 use log::info;
 use native::row::create_row_wasm_udf_impl;
 #[cfg(feature = "serde")]
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use wasi_common::WasiCtx;
 use wasmtime::{Instance, Module, Store, TypedFunc};
 
-#[cfg_attr(feature = "serde", derive(Deserialize))]
+#[cfg_attr(feature = "serde", derive(Deserialize, Serialize))]
 #[derive(Clone, Debug, PartialEq)]
 pub enum WasmInputDataType {
     Row,

@@ -21,7 +21,7 @@ use std::path::PathBuf;
 
 #[cfg(feature = "udfs-wasm")]
 use datafusion_udfs_wasm::WasmInputDataType;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 #[cfg(feature = "s3")]
@@ -102,24 +102,24 @@ fn merge_toml_value(base: &mut toml::Value, overlay: toml::Value) {
 
 /// Configuration for the `net` feature
 #[cfg(feature = "net")]
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct NetConfig {
     /// Path to a MaxMind-format (`.mmdb`) database, such as GeoLite2-City,
     /// used by the single-argument form of the `geoip` UDF. The `GEOIP_DB`
     /// environment variable takes precedence over this value.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub geoip_db_path: Option<PathBuf>,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct ExecutionConfig {
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub object_store: Option<ObjectStoreConfig>,
-    #[serde(default = "default_ddl_path")]
+    #[serde(default = "default_ddl_path", skip_serializing_if = "Option::is_none")]
     pub ddl_path: Option<PathBuf>,
     #[serde(default = "default_benchmark_iterations")]
     pub benchmark_iterations: usize,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub datafusion: Option<HashMap<String, String>>,
     #[serde(default = "default_dedicated_executor_enabled")]
     pub dedicated_executor_enabled: bool,
@@ -223,20 +223,27 @@ fn default_wasm_udf() -> WasmUdfConfig {
 }
 
 #[cfg(feature = "s3")]
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct S3Config {
     bucket_name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     object_store_url: Option<String>,
     /// Enable AWS credential chain (environment variables, ~/.aws/credentials, IAM roles).
     /// When true, credentials are resolved via the standard AWS credential provider chain.
     /// Static credentials in this config take precedence over environment-based credentials.
     #[serde(default)]
     use_credential_chain: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
     aws_access_key_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     aws_secret_access_key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     _aws_default_region: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     aws_endpoint: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     aws_session_token: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     aws_allow_http: Option<bool>,
 }
 
@@ -290,25 +297,32 @@ impl S3Config {
 }
 
 #[cfg(feature = "huggingface")]
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct HuggingFaceConfig {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub repo_type: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub repo_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub revision: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub root: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub token: Option<String>,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct ObjectStoreConfig {
     #[cfg(feature = "s3")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub s3: Option<Vec<S3Config>>,
     #[cfg(feature = "huggingface")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub huggingface: Option<Vec<HuggingFaceConfig>>,
 }
 
 #[cfg(feature = "udfs-wasm")]
-#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub struct WasmFuncDetails {
     pub name: String,
     pub input_types: Vec<String>,
@@ -317,7 +331,7 @@ pub struct WasmFuncDetails {
 }
 
 #[cfg(feature = "udfs-wasm")]
-#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub struct WasmUdfConfig {
     pub module_functions: HashMap<PathBuf, Vec<WasmFuncDetails>>,
 }
@@ -370,19 +384,21 @@ impl FlightSQLConfig {
     }
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct AuthConfig {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub basic_auth: Option<BasicAuth>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub bearer_token: Option<String>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct BasicAuth {
     pub username: String,
     pub password: String,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct CatalogConfig {
     #[serde(default = "default_catalog_name")]
     pub name: String,
@@ -405,7 +421,7 @@ fn default_catalog_name() -> String {
 }
 
 #[cfg(feature = "observability")]
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct ObservabilityConfig {
     #[serde(default = "default_observability_schema_name")]
     pub schema_name: String,

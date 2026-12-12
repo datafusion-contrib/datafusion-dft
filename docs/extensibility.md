@@ -214,7 +214,7 @@ fn main() -> color_eyre::Result<()> {
 
 Use `DftRunner::run_with_args_and_config` if you also want to modify `AppConfig` before startup, or `DftRunner::run_async` if you already manage your own Tokio runtime.
 
-## Application Name
+## Application Name and Config Location
 
 `DftRunner::with_app_name("my-dft")` updates:
 
@@ -222,7 +222,22 @@ Use `DftRunner::run_with_args_and_config` if you also want to modify `AppConfig`
 - The inline REPL prompt (`my-dft> `) and startup banner.
 - The application name recorded in the internal metadata catalog.
 
-Default config and data paths remain under `~/.config/dft` unless overridden via `--config` or config settings.
+Default config and data paths remain under `~/.config/dft` unless you set a custom config location with `DftRunner::with_config_path`:
+
+```rust
+use std::path::PathBuf;
+use datafusion_dft::DftRunner;
+
+fn main() -> color_eyre::Result<()> {
+    let config_path = PathBuf::from("/path/to/my-dft/config.toml");
+    DftRunner::new()
+        .with_app_name("my-dft")
+        .with_config_path(config_path)
+        .run()
+}
+```
+
+`with_config_path` sets the default config file used for normal execution as well as `config get` and `config set`. An explicit `--config` CLI flag still overrides it. Call `DftRunner::resolve_config_path(&args)` to inspect the resolved path when using `run_with_args_and_config`.
 
 ## Execution Modes and Lower-Level Embedding
 
