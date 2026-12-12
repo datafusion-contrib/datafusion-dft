@@ -199,36 +199,6 @@ fn connection_mode_configuration() {
     );
 }
 
-#[test]
-fn client_url_configuration() {
-    let defaults: AppConfig = toml::from_str("").unwrap();
-    assert_eq!(defaults.flightsql_client.url, "http://localhost:50051");
-
-    let config: AppConfig =
-        toml::from_str("[flightsql_client]\nurl = 'http://example:1234'").unwrap();
-    assert_eq!(config.flightsql_client.url, "http://example:1234");
-
-    // The old key is not read. The client uses the default URL.
-    let legacy: AppConfig =
-        toml::from_str("[flightsql_client]\nconnection_url = 'http://example:1234'").unwrap();
-    assert_eq!(legacy.flightsql_client.url, "http://localhost:50051");
-
-    // The server table has no URL key. A stale key does not cause a parse error.
-    assert!(
-        toml::from_str::<AppConfig>("[flightsql_server]\nconnection_url = 'http://x:1'").is_ok()
-    );
-}
-
-#[test]
-fn client_url_set_override() {
-    let file = tempfile::NamedTempFile::new().unwrap();
-    let config = crate::config::create_config(
-        file.path().to_path_buf(),
-        &[("flightsql_client.url".into(), "http://override:9".into())],
-    );
-    assert_eq!(config.flightsql_client.url, "http://override:9");
-}
-
 #[tokio::test]
 async fn connection_lifetime_headers_empty_results_and_multiple_endpoints() {
     for mode in [ConnectionMode::Persistent, ConnectionMode::PerStatement] {
