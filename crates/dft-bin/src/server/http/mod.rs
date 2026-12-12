@@ -137,7 +137,7 @@ pub(crate) async fn try_run_with_customizer(
             bearer_token: config.flightsql_client.auth.bearer_token.clone(),
         };
         let flightsql_cfg = FlightSQLConfig::new(
-            config.flightsql_client.connection_url.clone(),
+            config.flightsql_client.url.clone(),
             config.flightsql_client.benchmark_iterations,
             auth,
             config.flightsql_client.headers.clone(),
@@ -148,10 +148,7 @@ pub(crate) async fn try_run_with_customizer(
         let flightsql_context = FlightSQLContext::new(flightsql_cfg.clone());
         // TODO - Consider adding flag to allow startup even if FlightSQL initiation fails
         if let Err(e) = flightsql_context
-            .create_client(
-                Some(flightsql_cfg.connection_url),
-                Some(flightsql_cfg.headers),
-            )
+            .create_client(Some(flightsql_cfg.url), Some(flightsql_cfg.headers))
             .await
         {
             error!("{}", e.to_string())

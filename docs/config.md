@@ -47,7 +47,7 @@ dft --config /path/to/custom/config.toml
 Individual config values can be overridden without editing the config file using the `--set` (or `-s`) parameter. It takes a `section.key=value` pair and can be repeated to override multiple values:
 
 ```bash
-dft --set flightsql_client.connection_url=http://localhost:50051 --set flightsql_client.max_decoding_message_size=16777216
+dft --set flightsql_client.url=http://localhost:50051 --set flightsql_client.max_decoding_message_size=16777216
 ```
 
 Overrides are applied on top of the config file (creating any missing sections), then the merged result is parsed. Values are inferred as booleans, integers, or floats where possible, falling back to strings.
@@ -132,15 +132,14 @@ geoip_db_path = "/path/to/GeoLite2-City.mmdb"
 
 ## FlightSQL Config
 
-The FlightSQL config is where you can define the connection URL for the FlightSQL client & server.
+The FlightSQL config sets the server URL for the FlightSQL client and the metrics address for the FlightSQL server. The server bind address is set with `dft serve-flightsql --addr`.
 
 ```toml
 [flightsql_client]
-connection_url = "http://localhost:50051"
+url = "http://localhost:50051"
 benchmark_iterations = 10
 
 [flightsql_server]
-connection_url = "http://localhost:50051"
 server_metrics_addr = "0.0.0.0:9000"
 ```
 
@@ -154,12 +153,11 @@ keep the tonic default.
 
 ```toml
 [flightsql_client]
-connection_url = "http://localhost:50051"
+url = "http://localhost:50051"
 max_decoding_message_size = 16777216 # 16MB
 max_encoding_message_size = 16777216 # 16MB
 
 [flightsql_server]
-connection_url = "http://localhost:50051"
 max_decoding_message_size = 16777216 # 16MB
 max_encoding_message_size = 16777216 # 16MB
 ```

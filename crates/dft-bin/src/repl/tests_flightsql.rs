@@ -352,7 +352,7 @@ async fn requests_modern_and_legacy_server_cancellation() {
             TestFixture::new(FlightServiceServer::new(service.clone()), "127.0.0.1:0").await;
         let ctx = datafusion_app::flightsql::FlightSQLContext::new(
             datafusion_app::config::FlightSQLConfig {
-                connection_url: format!("http://{}", fixture.addr),
+                url: format!("http://{}", fixture.addr),
                 auth: datafusion_app::config::AuthConfig {
                     bearer_token: Some("test-token".into()),
                     ..Default::default()

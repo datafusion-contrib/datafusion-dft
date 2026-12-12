@@ -461,7 +461,7 @@ mod flightsql_test {
                 .unwrap();
         let mut execution = AppExecution::new(local);
         let flightsql_cfg = FlightSQLConfig {
-            connection_url: "localhost:50051".to_string(),
+            url: "localhost:50051".to_string(),
             ..Default::default()
         };
         let flightsql_ctx = FlightSQLContext::new(flightsql_cfg);

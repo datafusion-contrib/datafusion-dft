@@ -95,8 +95,6 @@ fn default_repl_viewport_height() -> u16 {
 pub struct FlightSQLServerConfig {
     #[serde(default = "default_execution_config")]
     pub execution: ExecutionConfig,
-    #[serde(default = "default_connection_url")]
-    pub connection_url: String,
     #[serde(default = "default_server_metrics_addr")]
     pub server_metrics_addr: SocketAddr,
     #[serde(default = "default_auth_config")]
@@ -116,7 +114,6 @@ impl Default for FlightSQLServerConfig {
     fn default() -> Self {
         Self {
             execution: default_execution_config(),
-            connection_url: default_connection_url(),
             server_metrics_addr: default_server_metrics_addr(),
             auth: default_auth_config(),
             max_decoding_message_size: None,
@@ -131,8 +128,8 @@ pub struct FlightSQLClientConfig {
     /// Connection lifetime for the inline SQL prompt.
     #[serde(default)]
     pub connection_mode: ConnectionMode,
-    #[serde(default = "default_connection_url")]
-    pub connection_url: String,
+    #[serde(default = "default_url")]
+    pub url: String,
     #[serde(default = "default_benchmark_iterations")]
     pub benchmark_iterations: usize,
     #[serde(default = "default_auth_config")]
@@ -156,7 +153,7 @@ impl Default for FlightSQLClientConfig {
     fn default() -> Self {
         Self {
             connection_mode: ConnectionMode::default(),
-            connection_url: default_connection_url(),
+            url: default_url(),
             benchmark_iterations: default_benchmark_iterations(),
             auth: default_auth_config(),
             headers: default_headers(),
@@ -182,8 +179,6 @@ pub enum ConnectionMode {
 pub struct HttpServerConfig {
     #[serde(default = "default_execution_config")]
     pub execution: ExecutionConfig,
-    #[serde(default = "default_connection_url")]
-    pub connection_url: String,
     #[serde(default = "default_server_metrics_addr")]
     pub server_metrics_addr: SocketAddr,
     #[serde(default = "default_auth_config")]
@@ -199,7 +194,6 @@ impl Default for HttpServerConfig {
     fn default() -> Self {
         Self {
             execution: default_execution_config(),
-            connection_url: default_connection_url(),
             server_metrics_addr: default_server_metrics_addr(),
             auth: default_auth_config(),
             timeout_seconds: default_timeout_seconds(),
@@ -288,8 +282,8 @@ fn default_benchmark_iterations() -> usize {
     10
 }
 
-#[cfg(any(feature = "flightsql", feature = "http"))]
-fn default_connection_url() -> String {
+#[cfg(feature = "flightsql")]
+fn default_url() -> String {
     "http://localhost:50051".to_string()
 }
 

@@ -325,7 +325,7 @@ pub struct WasmUdfConfig {
 #[cfg(feature = "flightsql")]
 #[derive(Clone, Debug)]
 pub struct FlightSQLConfig {
-    pub connection_url: String,
+    pub url: String,
     pub benchmark_iterations: usize,
     pub auth: AuthConfig,
     pub headers: HashMap<String, String>,
@@ -339,7 +339,7 @@ pub struct FlightSQLConfig {
 impl Default for FlightSQLConfig {
     fn default() -> Self {
         Self {
-            connection_url: "http://localhost:50051".to_string(),
+            url: "http://localhost:50051".to_string(),
             benchmark_iterations: 10,
             auth: AuthConfig::default(),
             headers: HashMap::new(),
@@ -352,7 +352,7 @@ impl Default for FlightSQLConfig {
 #[cfg(feature = "flightsql")]
 impl FlightSQLConfig {
     pub fn new(
-        connection_url: String,
+        url: String,
         benchmark_iterations: usize,
         auth: AuthConfig,
         headers: HashMap<String, String>,
@@ -360,7 +360,7 @@ impl FlightSQLConfig {
         max_encoding_message_size: Option<usize>,
     ) -> Self {
         Self {
-            connection_url,
+            url,
             benchmark_iterations,
             auth,
             headers,

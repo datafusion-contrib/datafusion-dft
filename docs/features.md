@@ -373,11 +373,11 @@ CREATE EXTERNAL TABLE other_table STORED AS PARQUET LOCATION 'ny1://other_bucket
 
 Enables the FlightSQL client (`-q` / `--flightsql` in CLI and REPL modes, plus the `flightsql` subcommand) and the FlightSQL server (`serve-flightsql`).
 
-The default `connection_url` is `http://localhost:50051`. Configure it in `config.toml`:
+The default `url` is `http://localhost:50051`. Configure it in `config.toml`:
 
 ```toml
 [flightsql_client]
-connection_url = "http://myhost:myport"
+url = "http://myhost:myport"
 ```
 
 ### Deltalake (`--features=deltalake`)
