@@ -224,7 +224,7 @@ use datafusion_app::flightsql;
 
 Configuration files use TOML and are located in `~/.config/dft/`. Key config files:
 - Main config: `~/.config/dft/config.toml`
-- DDL file: `~/.config/dft/ddl.sql` (loaded with `--run-ddl`)
+- DDL file: `ddl.sql` next to the config file, `~/.config/dft/ddl.sql` by default (loaded with `--run-ddl`)
 
 See `src/config.rs` and `crates/datafusion-app/src/config.rs` for configuration structure.
 

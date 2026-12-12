@@ -149,7 +149,7 @@ dft -c "SELECT * FROM my_table" --bench --concurrent --save results.csv --append
 
 #### Using DDL Files
 
-1. Create a DDL file (default: `~/.config/dft/ddl.sql`)
+1. Create a DDL file (default: `ddl.sql` next to the config file, `~/.config/dft/ddl.sql`)
 2. Add your table and view definitions:
 
 ```sql
@@ -184,7 +184,7 @@ LOCATION 's3://bucket/delta_table';
 - **CLI and REPL**: Add `--run-ddl` flag to execute DDL before your query or session
 - **Custom Path**: Configure a custom DDL path in your config file
   ```toml
-  [execution]
+  [shared]
   ddl_path = "/path/to/my/ddl.sql"
   ```
 

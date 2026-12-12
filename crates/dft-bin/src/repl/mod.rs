@@ -24,6 +24,7 @@ mod tests_flightsql;
 mod ui;
 
 use std::io::{stdin, stdout, IsTerminal};
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use color_eyre::{eyre::eyre, Result};
@@ -37,7 +38,7 @@ use tokio::{sync::mpsc, task::JoinHandle};
 use crate::{
     args::DftArgs,
     cli::create_execution_with_customizer,
-    config::{get_data_dir, AppConfig},
+    config::AppConfig,
     execution::{AppExecution, ExecutionCustomizer},
 };
 pub use command::{ReplCommand, ReplCommandContext, ReplCommandOutput};
@@ -275,14 +276,26 @@ struct Search {
     skip: usize,
 }
 
+/// Return the REPL history file path for a configuration file path.
+///
+/// The history file is in the same directory as the configuration file.
+fn history_path(config_path: &Path) -> PathBuf {
+    config_path
+        .parent()
+        .unwrap_or_else(|| Path::new(""))
+        .join("repl-history.toml")
+}
+
 pub async fn try_run(args: DftArgs, config: AppConfig) -> Result<()> {
-    try_run_with_customizer(args, config, &ExecutionCustomizer::default()).await
+    let config_path = args.config_path();
+    try_run_with_customizer(args, config, &ExecutionCustomizer::default(), &config_path).await
 }
 
 pub(crate) async fn try_run_with_customizer(
     args: DftArgs,
     config: AppConfig,
     customizer: &ExecutionCustomizer,
+    config_path: &Path,
 ) -> Result<()> {
     validate_args(&args)?;
     let execution = create_execution_with_customizer(&args, &config, false, customizer).await?;
@@ -292,6 +305,7 @@ pub(crate) async fn try_run_with_customizer(
         execution,
         &customizer.app_name,
         &customizer.repl_commands,
+        history_path(config_path),
     )
     .await
 }
@@ -302,7 +316,8 @@ pub async fn run_with_execution(
     config: AppConfig,
     execution: AppExecution,
 ) -> Result<()> {
-    run_with_execution_and_name(args, config, execution, crate::APP_NAME, &[]).await
+    let history_path = history_path(&args.config_path());
+    run_with_execution_and_name(args, config, execution, crate::APP_NAME, &[], history_path).await
 }
 
 /// Run the inline SQL REPL using a caller-constructed [`AppExecution`] and
@@ -313,7 +328,16 @@ pub async fn run_with_execution_and_commands(
     execution: AppExecution,
     commands: &[ReplCommand],
 ) -> Result<()> {
-    run_with_execution_and_name(args, config, execution, crate::APP_NAME, commands).await
+    let history_path = history_path(&args.config_path());
+    run_with_execution_and_name(
+        args,
+        config,
+        execution,
+        crate::APP_NAME,
+        commands,
+        history_path,
+    )
+    .await
 }
 
 async fn run_with_execution_and_name(
@@ -322,12 +346,12 @@ async fn run_with_execution_and_name(
     execution: AppExecution,
     app_name: &str,
     commands: &[ReplCommand],
+    history_path: PathBuf,
 ) -> Result<()> {
     validate_args(&args)?;
     if args.run_ddl {
         execution.execution_ctx().execute_ddl().await;
     }
-    let history_path = get_data_dir().join("repl-history.toml");
     let (mut history, history_warning) = match History::load(&history_path) {
         Ok(history) => (history, None),
         Err(error) => (
@@ -560,6 +584,39 @@ async fn cancel(
 mod tests {
     use super::*;
     use clap::Parser;
+
+    #[test]
+    fn history_path_uses_config_directory() {
+        assert_eq!(
+            history_path(Path::new("/custom/app/config.toml")),
+            PathBuf::from("/custom/app/repl-history.toml")
+        );
+        // A bare file name has an empty parent. History goes in the current directory.
+        assert_eq!(
+            history_path(Path::new("config.toml")),
+            PathBuf::from("repl-history.toml")
+        );
+        assert_eq!(
+            history_path(Path::new("")),
+            PathBuf::from("repl-history.toml")
+        );
+        // A root path has no parent. History goes in the current directory.
+        assert_eq!(
+            history_path(Path::new("/")),
+            PathBuf::from("repl-history.toml")
+        );
+        let args = DftArgs::parse_from(["dft", "--config", "/unicode/données/c.toml"]);
+        assert_eq!(
+            history_path(&args.config_path()),
+            PathBuf::from("/unicode/données/repl-history.toml")
+        );
+        // The default config path keeps history in the data directory.
+        let args = DftArgs::parse_from(["dft"]);
+        assert_eq!(
+            history_path(&args.config_path()),
+            crate::config::get_data_dir().join("repl-history.toml")
+        );
+    }
 
     #[test]
     fn rejects_batch_options_with_explicit_repl() {

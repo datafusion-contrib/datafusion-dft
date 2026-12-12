@@ -140,30 +140,17 @@ Adds the ability to register WASM UDFs. Currently two different input types are 
 More details can be found in [datafusion-udfs-wasm](https://github.com/datafusion-contrib/datafusion-dft/tree/main/crates/datafusion-udfs-wasm).
 
 ```toml
-[[execution]]
-module_functions = {
-    "/path/to/wasm" = [
-        {
-            name = "funcName1",
-            input_data_type = "Row",
-            input_types = [
-                "Int32",
-                "Int64",
-            ],
-            return_type = "Int32"
-        },
-        {
-            name = "funcName2",
-            input_data_type = "ArrowIpc",
-            input_types = [
-                "Float32",
-                "Float64",
-            ],
-            return_type = "Int32"
-        }
+[[shared.wasm_udf.module_functions."/path/to/wasm"]]
+name = "funcName1"
+input_data_type = "Row"
+input_types = ["Int32", "Int64"]
+return_type = "Int32"
 
-    ]
-}
+[[shared.wasm_udf.module_functions."/path/to/wasm"]]
+name = "funcName2"
+input_data_type = "ArrowIpc"
+input_types = ["Float32", "Float64"]
+return_type = "Int32"
 ```
 
 ### WebSocket (`--features=websocket`)
@@ -236,10 +223,10 @@ FROM pcap('capture.pcap') GROUP BY country ORDER BY packets DESC
 
 A single database file serves every field — there is no per-field database.  A City-schema database ([GeoLite2-City](https://dev.maxmind.com/geoip/geolite2-free-geolocation-data), free with a MaxMind account, or the commercial GeoIP2-City) populates all fields; a Country-schema database (GeoLite2-Country) populates only `country_code` and `country`, leaving the rest `NULL`; other schemas (ASN, ISP, ...) yield all-`NULL` fields.
 
-The database path can also come from the `GEOIP_DB` environment variable or the `geoip_db_path` entry in the `[execution.net]` config section (the environment variable takes precedence), in which case the second argument can be omitted.
+The database path can also come from the `GEOIP_DB` environment variable or the `geoip_db_path` entry in the `[shared.net]` config section (the environment variable takes precedence), in which case the second argument can be omitted.
 
 ```toml
-[execution.net]
+[shared.net]
 geoip_db_path = "/path/to/GeoLite2-City.mmdb"
 ```
 
@@ -346,14 +333,14 @@ cargo install --path . --all-features
 Mutliple s3 `ObjectStore`s can be registered, following the below model in your configuration file.
 
 ```toml
-[[execution.object_store.s3]]
+[[shared.object_store.s3]]
 bucket_name = "my_bucket"
 object_store_url = "s3://my_bucket"
 aws_endpoint = "https://s3.amazonaws"
 aws_access_key_id = "MY_ACCESS_KEY"
 aws_secret_access_key = "MY SECRET"
 
-[[execution.object_store.s3]]
+[[shared.object_store.s3]]
 bucket_name = "my_bucket"
 object_store_url = "ny1://my_bucket"
 aws_endpoint = "https://s3.amazonaws"
@@ -405,7 +392,7 @@ select * from foo where json_get(attributes, 'bar')::string='ham'
 Register tables from HuggingFace datasets.  For example use the following config:
 
 ```toml
-[[execution.object_store.huggingface]]
+[[shared.object_store.huggingface]]
 repo_type = "dataset"
 repo_id = "HuggingFaceTB/finemath"
 revision = "main"

@@ -31,7 +31,9 @@ use datafusion_app::local::ExecutionContext;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use crate::args::{Command, ConfigCommand, DftArgs};
-use crate::config::{create_config, get_config_values, set_config_value, AppConfig};
+use crate::config::{
+    create_config_for_app, get_config_values_for_app, set_config_value, AppConfig,
+};
 use crate::execution::ExecutionCustomizer;
 use crate::repl::{ReplCommand, ReplCommandContext, ReplCommandOutput};
 #[cfg(any(feature = "flightsql", feature = "http"))]
@@ -73,7 +75,8 @@ impl DftRunner {
     /// Override the application name used for shell completions, the inline REPL
     /// prompt/banner, and the internal application metadata table.
     ///
-    /// Default config and data paths stay under `~/.config/dft` unless you call
+    /// The default local DB directory is `<platform data dir>/<name>/`. The default
+    /// config file stays at `~/.config/dft/config.toml` unless you call
     /// [`Self::with_config_path`] or pass `--config`.
     pub fn with_app_name(mut self, name: impl Into<String>) -> Self {
         self.customizer.app_name = name.into();
@@ -84,7 +87,7 @@ impl DftRunner {
     ///
     /// Wrappers can point to any application-specific file instead of
     /// `~/.config/dft/config.toml`. An explicit `--config` CLI flag still overrides
-    /// this path.
+    /// this path. The default DDL file is `ddl.sql` in the same directory.
     pub fn with_config_path(mut self, path: impl Into<PathBuf>) -> Self {
         self.config_path = Some(path.into());
         self
@@ -196,9 +199,10 @@ impl DftRunner {
             return self.run_config_command(&cli, command);
         }
 
-        let cfg = create_config(
+        let cfg = create_config_for_app(
             self.resolve_config_path(&cli),
             cli.set.as_deref().unwrap_or_default(),
+            &self.customizer.app_name,
         );
         self.run_with_args_and_config(cli, cfg)
     }
@@ -247,8 +251,12 @@ impl DftRunner {
         let config_path = self.resolve_config_path(cli);
         match command {
             ConfigCommand::Get { keys } => {
-                let output =
-                    get_config_values(&config_path, cli.set.as_deref().unwrap_or_default(), keys)?;
+                let output = get_config_values_for_app(
+                    &config_path,
+                    cli.set.as_deref().unwrap_or_default(),
+                    keys,
+                    &self.customizer.app_name,
+                )?;
                 if !output.is_empty() {
                     println!("{output}");
                 }
@@ -347,7 +355,8 @@ impl DftRunner {
         if !cli.files.is_empty() || !cli.commands.is_empty() {
             cli::try_run_with_customizer(cli, cfg, &self.customizer).await?;
         } else {
-            repl::try_run_with_customizer(cli, cfg, &self.customizer).await?;
+            let config_path = self.resolve_config_path(&cli);
+            repl::try_run_with_customizer(cli, cfg, &self.customizer, &config_path).await?;
         }
 
         Ok(())
@@ -373,6 +382,7 @@ fn should_init_env_logger(cli: &DftArgs) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::create_config;
     use datafusion::arrow::array::Int64Array;
     use datafusion::arrow::datatypes::{DataType, Field, Schema};
     use datafusion::arrow::record_batch::RecordBatch;

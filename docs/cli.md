@@ -52,9 +52,10 @@ The prompt uses the CLI execution configuration, extensions, and database regist
 | Enter during search | Copy the match into the editor |
 | Escape during search | Close search |
 
-History stores up to 1,000 submissions in `repl-history.toml` under the dft data directory.
+History stores up to 1,000 submissions in `repl-history.toml` in the directory of the config file.
 The default directory is `~/.config/dft`.
-`DATAFUSION_DFT_DATA` overrides this directory.
+`--config` and `DftRunner::with_config_path` change this directory.
+`DATAFUSION_DFT_DATA` changes the default directory.
 History contains SQL text, including literals.
 History read or write errors produce a message and do not stop the session.
 Concurrent sessions keep independent histories; the last save replaces the file.
