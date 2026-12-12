@@ -127,7 +127,7 @@ aws_allow_http = false
 
 **Security Note:** Credential chain is opt-in via the `use_credential_chain` flag. When false (default), only TOML credentials are used, preventing accidental exposure of unintended AWS accounts
 
-And define a custom DDL path like so (the default is `~/.config/dft/ddl.sql`).
+And define a custom DDL path like so. The default is `ddl.sql` in the same directory as the config file (`~/.config/dft/ddl.sql` for the default config). A section-specific `execution` table without `ddl_path` uses the `[shared]` value.
 
 ```toml
 [execution]

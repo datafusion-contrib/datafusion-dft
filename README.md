@@ -149,7 +149,7 @@ dft -c "SELECT * FROM my_table" --bench --concurrent --save results.csv --append
 
 #### Using DDL Files
 
-1. Create a DDL file (default: `~/.config/dft/ddl.sql`)
+1. Create a DDL file (default: `ddl.sql` next to the config file, `~/.config/dft/ddl.sql`)
 2. Add your table and view definitions:
 
 ```sql

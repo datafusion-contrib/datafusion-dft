@@ -221,8 +221,9 @@ Use `DftRunner::run_with_args_and_config` if you also want to modify `AppConfig`
 - The binary name used by `completions <shell>`.
 - The inline REPL prompt (`my-dft> `) and startup banner.
 - The application name recorded in the internal metadata catalog.
+- The default local DB directory (`db.path`): `<platform data dir>/my-dft/` instead of `<platform data dir>/dft/`.
 
-Default config and data paths remain under `~/.config/dft` unless you set a custom config location with `DftRunner::with_config_path`:
+The default config file stays at `~/.config/dft/config.toml` unless you set a custom config location with `DftRunner::with_config_path`:
 
 ```rust
 use std::path::PathBuf;
@@ -237,7 +238,7 @@ fn main() -> color_eyre::Result<()> {
 }
 ```
 
-`with_config_path` sets the default config file used for normal execution as well as `config get` and `config set`. An explicit `--config` CLI flag still overrides it. Call `DftRunner::resolve_config_path(&args)` to inspect the resolved path when using `run_with_args_and_config`.
+`with_config_path` sets the default config file used for normal execution as well as `config get` and `config set`. An explicit `--config` CLI flag still overrides it. The default DDL file (`ddl.sql`) is in the same directory as the resolved config file. Call `DftRunner::resolve_config_path(&args)` to inspect the resolved path when using `run_with_args_and_config`.
 
 ## Execution Modes and Lower-Level Embedding
 

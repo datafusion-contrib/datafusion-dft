@@ -267,18 +267,71 @@ fn default_db_config() -> DbConfig {
     }
 }
 
-#[allow(unused)]
 fn default_db_path() -> Url {
+    db_path_for_app(crate::APP_NAME)
+}
+
+/// Return the default local DB directory for `app_name`.
+///
+/// The directory is `<platform data dir>/<app_name>/`. An empty `app_name` uses `dft`.
+pub fn db_path_for_app(app_name: &str) -> Url {
+    let app_name = if app_name.is_empty() {
+        crate::APP_NAME
+    } else {
+        app_name
+    };
     let base = directories::BaseDirs::new().expect("Base directories should be available");
-    let path = base
-        .data_dir()
-        .to_path_buf()
-        .join("dft/")
-        .to_str()
-        .unwrap()
-        .to_string();
-    let with_schema = format!("file://{path}");
-    Url::parse(&with_schema).unwrap()
+    let path = base.data_dir().join(app_name);
+    Url::from_directory_path(&path)
+        .unwrap_or_else(|()| panic!("Data directory '{}' must be absolute", path.display()))
+}
+
+/// Return the default DDL file path for `config_path`.
+///
+/// The DDL file is `ddl.sql` in the same directory as the configuration file.
+pub fn ddl_path_for_config(config_path: &Path) -> PathBuf {
+    config_path
+        .parent()
+        .unwrap_or_else(|| Path::new(""))
+        .join("ddl.sql")
+}
+
+/// Set default paths that depend on the configuration file location and the application name.
+///
+/// `raw` is the configuration document before deserialization. A path that `raw` sets is not
+/// changed. If `shared.ddl_path` is not set, it is `ddl.sql` next to `config_path`. If an
+/// execution section does not set `ddl_path`, it uses the value of `shared.ddl_path`. If
+/// `db.path` is not set, it is the data directory for `app_name`.
+fn apply_path_defaults(
+    config: &mut AppConfig,
+    raw: &toml::Value,
+    config_path: &Path,
+    app_name: &str,
+) {
+    let is_set = |path: &[&str]| {
+        let segments: Vec<String> = path.iter().map(|s| (*s).to_string()).collect();
+        lookup_toml_value(raw, &segments).is_some()
+    };
+
+    if !is_set(&["shared", "ddl_path"]) {
+        config.shared.ddl_path = Some(ddl_path_for_config(config_path));
+    }
+    let shared_ddl_path = config.shared.ddl_path.clone();
+    #[allow(unused_mut)]
+    let mut sections: Vec<(&str, &mut ExecutionConfig)> = vec![("cli", &mut config.cli.execution)];
+    #[cfg(feature = "flightsql")]
+    sections.push(("flightsql_server", &mut config.flightsql_server.execution));
+    #[cfg(feature = "http")]
+    sections.push(("http_server", &mut config.http_server.execution));
+    for (section, execution) in sections {
+        if !is_set(&[section, "execution", "ddl_path"]) {
+            execution.ddl_path = shared_ddl_path.clone();
+        }
+    }
+
+    if !is_set(&["db", "path"]) {
+        config.db.path = db_path_for_app(app_name);
+    }
 }
 
 #[cfg(feature = "flightsql")]
@@ -317,6 +370,18 @@ fn default_result_limit() -> usize {
 }
 
 pub fn create_config(config_path: PathBuf, overrides: &[(String, String)]) -> AppConfig {
+    create_config_for_app(config_path, overrides, crate::APP_NAME)
+}
+
+/// Load the configuration from `config_path` and apply `overrides`.
+///
+/// Default paths that the file does not set depend on `config_path` and `app_name`.
+/// See [`ddl_path_for_config`] and [`db_path_for_app`].
+pub fn create_config_for_app(
+    config_path: PathBuf,
+    overrides: &[(String, String)],
+    app_name: &str,
+) -> AppConfig {
     let mut config_value = if config_path.exists() {
         debug!("Config exists");
         match std::fs::read_to_string(&config_path) {
@@ -340,16 +405,16 @@ pub fn create_config(config_path: PathBuf, overrides: &[(String, String)]) -> Ap
         }
     }
 
-    match config_value.try_into::<AppConfig>() {
-        Ok(parsed_config) => {
-            debug!("Parsed config: {:?}", parsed_config);
-            parsed_config
-        }
+    let (mut config, raw) = match config_value.clone().try_into::<AppConfig>() {
+        Ok(parsed_config) => (parsed_config, config_value),
         Err(err) => {
             error!("Error parsing config after applying overrides: {:?}", err);
-            AppConfig::default()
+            (AppConfig::default(), toml::Value::Table(Default::default()))
         }
-    }
+    };
+    apply_path_defaults(&mut config, &raw, &config_path, app_name);
+    debug!("Parsed config: {:?}", config);
+    config
 }
 
 /// Parse a dotted configuration key path into ordered key segments.
@@ -595,18 +660,31 @@ pub fn get_config_values(
     overrides: &[(String, String)],
     keys: &[String],
 ) -> Result<String> {
+    get_config_values_for_app(config_path, overrides, keys, crate::APP_NAME)
+}
+
+/// Format effective configuration parameters, with default paths for `app_name`.
+///
+/// See [`get_config_values`] and [`create_config_for_app`].
+pub fn get_config_values_for_app(
+    config_path: &Path,
+    overrides: &[(String, String)],
+    keys: &[String],
+    app_name: &str,
+) -> Result<String> {
     let mut raw_doc = load_config_toml(config_path)?;
     for (key, value) in overrides {
         apply_config_override(&mut raw_doc, key, value)
             .map_err(|err| eyre!("Invalid config override '{key}={value}': {err}"))?;
     }
 
-    let app_config: AppConfig = raw_doc.try_into().wrap_err_with(|| {
+    let mut app_config: AppConfig = raw_doc.clone().try_into().wrap_err_with(|| {
         format!(
             "Failed to deserialize config from '{}'",
             config_path.display()
         )
     })?;
+    apply_path_defaults(&mut app_config, &raw_doc, config_path, app_name);
     let effective = toml::Value::try_from(&app_config)
         .wrap_err("Failed to serialize effective configuration")?;
 
@@ -760,6 +838,140 @@ fn write_file_atomically(path: &Path, contents: &[u8]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ddl_path_defaults_to_config_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let config_dir = dir.path().join("my app ü");
+        let path = config_dir.join("config.toml");
+        let expected = Some(config_dir.join("ddl.sql"));
+
+        // Missing file.
+        let cfg = create_config(path.clone(), &[]);
+        assert_eq!(cfg.shared.ddl_path, expected);
+        assert_eq!(cfg.cli.execution.ddl_path, expected);
+        #[cfg(feature = "flightsql")]
+        assert_eq!(cfg.flightsql_server.execution.ddl_path, expected);
+        #[cfg(feature = "http")]
+        assert_eq!(cfg.http_server.execution.ddl_path, expected);
+
+        // Empty file.
+        std::fs::create_dir_all(&config_dir).unwrap();
+        std::fs::write(&path, "").unwrap();
+        assert_eq!(
+            create_config(path.clone(), &[]).cli.execution.ddl_path,
+            expected
+        );
+
+        // Bare file name: the DDL file is in the current directory.
+        assert_eq!(
+            ddl_path_for_config(Path::new("config.toml")),
+            PathBuf::from("ddl.sql")
+        );
+        assert_eq!(ddl_path_for_config(Path::new("")), PathBuf::from("ddl.sql"));
+    }
+
+    #[test]
+    fn explicit_ddl_paths_are_kept_and_shared_flows_to_sections() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, "[shared]\nddl_path = \"/shared/ddl.sql\"\n").unwrap();
+        let cfg = create_config(path.clone(), &[]);
+        assert_eq!(cfg.shared.ddl_path, Some(PathBuf::from("/shared/ddl.sql")));
+        // A section without ddl_path uses the shared value.
+        assert_eq!(
+            cfg.cli.execution.ddl_path,
+            Some(PathBuf::from("/shared/ddl.sql"))
+        );
+
+        std::fs::write(
+            &path,
+            "[shared]\nddl_path = \"/shared/ddl.sql\"\n[cli.execution]\nddl_path = \"/cli/ddl.sql\"\n",
+        )
+        .unwrap();
+        let cfg = create_config(path.clone(), &[]);
+        assert_eq!(cfg.shared.ddl_path, Some(PathBuf::from("/shared/ddl.sql")));
+        assert_eq!(
+            cfg.cli.execution.ddl_path,
+            Some(PathBuf::from("/cli/ddl.sql"))
+        );
+
+        // An override counts as an explicit value.
+        let overrides = [(
+            "cli.execution.ddl_path".to_string(),
+            "/override/ddl.sql".to_string(),
+        )];
+        let cfg = create_config(path, &overrides);
+        assert_eq!(
+            cfg.cli.execution.ddl_path,
+            Some(PathBuf::from("/override/ddl.sql"))
+        );
+    }
+
+    #[test]
+    fn invalid_config_still_uses_config_directory_for_ddl() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, "[repl]\nviewport_height = \"not a number\"\n").unwrap();
+        let cfg = create_config(path, &[]);
+        assert_eq!(cfg.shared.ddl_path, Some(dir.path().join("ddl.sql")));
+    }
+
+    #[test]
+    fn db_path_defaults_to_app_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let base = directories::BaseDirs::new().unwrap();
+
+        let dft = create_config(path.clone(), &[]);
+        assert_eq!(
+            dft.db.path,
+            Url::from_directory_path(base.data_dir().join("dft")).unwrap()
+        );
+        assert_eq!(dft.db.path, default_db_path());
+
+        let custom = create_config_for_app(path.clone(), &[], "my-app");
+        assert_eq!(
+            custom.db.path,
+            Url::from_directory_path(base.data_dir().join("my-app")).unwrap()
+        );
+        assert!(custom.db.path.as_str().ends_with('/'));
+
+        // Empty app name uses dft.
+        assert_eq!(
+            create_config_for_app(path.clone(), &[], "").db.path,
+            dft.db.path
+        );
+
+        // Spaces and Unicode are percent-encoded and round-trip.
+        let unicode = db_path_for_app("my app ü");
+        assert_eq!(
+            unicode.to_file_path().unwrap(),
+            base.data_dir().join("my app ü")
+        );
+
+        // An explicit db.path is kept.
+        std::fs::write(&path, "[db]\npath = \"file:///explicit/db/\"\n").unwrap();
+        assert_eq!(
+            create_config_for_app(path, &[], "my-app").db.path.as_str(),
+            "file:///explicit/db/"
+        );
+    }
+
+    #[test]
+    fn config_get_shows_path_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let output = get_config_values_for_app(
+            &path,
+            &[],
+            &["shared.ddl_path".to_string(), "db.path".to_string()],
+            "my-app",
+        )
+        .unwrap();
+        assert!(output.contains(&dir.path().join("ddl.sql").display().to_string()));
+        assert!(output.contains("my-app/"));
+    }
 
     #[test]
     fn ignores_legacy_tui_config_section() {
