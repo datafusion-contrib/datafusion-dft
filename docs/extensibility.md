@@ -114,7 +114,7 @@ Session hooks run after built-in extensions, custom `Extension` implementations,
 
 ## Custom REPL Commands
 
-Register commands for the inline REPL with `DftRunner::with_repl_command`. Users invoke them as `/name [args]`, and `\\?` lists them with their descriptions:
+Register commands for the inline REPL with `DftRunner::with_repl_command`. Users invoke them as `\name [args]`, and `\?` lists them with their descriptions:
 
 ```rust
 use datafusion_dft::{DftRunner, ReplCommandOutput};
@@ -124,7 +124,7 @@ fn main() -> color_eyre::Result<()> {
         .with_repl_command("tables", "List tables", |_ctx| async {
             Ok(ReplCommandOutput::Sql("SHOW TABLES".into()))
         })?
-        .with_repl_command("describe", "Describe a table: /describe <table>", |ctx| async move {
+        .with_repl_command("describe", "Describe a table: \\describe <table>", |ctx| async move {
             Ok(ReplCommandOutput::Sql(format!("DESCRIBE {}", ctx.args())))
         })?
         .run()
@@ -138,7 +138,7 @@ The async handler receives a `ReplCommandContext` with the text after the comman
 - `Edit(String)` places the text in the prompt's editor without executing it, so the user can review, edit and submit it. Use this for generated SQL.
 - `None` prints nothing.
 
-A command runs as soon as Enter is pressed, is saved to history, and can be cancelled with Ctrl+C. A returned error is printed as `Error: ...`. Command names cannot contain whitespace, `;` or `*`; registering a name twice replaces the earlier command. Custom commands only apply to the inline REPL — they are not available with `-c`/`-f` or the servers.
+A command runs as soon as Enter is pressed, is saved to history, and can be cancelled with Ctrl+C. A returned error is printed as `Error: ...`. Command names cannot contain whitespace or `;`, and cannot be the name of a built-in command (`q`, `?` or `update`). Registering a name twice replaces the earlier command. Custom commands only apply to the inline REPL — they are not available with `-c`/`-f` or the servers.
 
 For example, a command that asks a model to draft a query can gather the session's tables as context and hand the result back for review:
 

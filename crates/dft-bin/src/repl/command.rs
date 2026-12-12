@@ -15,7 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-//! Custom `/name` commands registered by downstream wrappers.
+//! Custom `\name` commands registered by downstream wrappers.
 use std::{fmt, future::Future, sync::Arc};
 
 use color_eyre::{eyre::eyre, Result};
@@ -65,7 +65,11 @@ impl ReplCommandContext {
 type Handler =
     Arc<dyn Fn(ReplCommandContext) -> BoxFuture<'static, Result<ReplCommandOutput>> + Send + Sync>;
 
-/// A custom REPL command invoked as `/name [args]`.
+/// Names of the built-in commands (`\q`, `\?`, `\update`). A custom command
+/// cannot use these names.
+const RESERVED: [&str; 3] = ["q", "?", "update"];
+
+/// A custom REPL command invoked as `\name [args]`.
 #[derive(Clone)]
 pub struct ReplCommand {
     name: String,
@@ -83,8 +87,9 @@ impl fmt::Debug for ReplCommand {
 }
 
 impl ReplCommand {
-    /// Create a command. `name` may be given with or without the leading `/`
-    /// and must be non-empty, without whitespace, `;` or `*`. `description`
+    /// Create a command. `name` may be given with or without the leading `\`
+    /// and must be non-empty, without whitespace or `;`. `name` must not be
+    /// the name of a built-in command (`q`, `?` or `update`). `description`
     /// is shown by `\?`.
     ///
     /// The handler runs on a background task; Ctrl+C cancels it.
@@ -98,9 +103,12 @@ impl ReplCommand {
         Fut: Future<Output = Result<ReplCommandOutput>> + Send + 'static,
     {
         let name = name.into();
-        let name = name.strip_prefix('/').unwrap_or(&name).to_owned();
-        if name.is_empty() || name.contains(|c: char| c.is_whitespace() || c == ';' || c == '*') {
+        let name = name.strip_prefix('\\').unwrap_or(&name).to_owned();
+        if name.is_empty() || name.contains(|c: char| c.is_whitespace() || c == ';') {
             return Err(eyre!("Invalid REPL command name: {name:?}"));
+        }
+        if RESERVED.contains(&name.as_str()) {
+            return Err(eyre!("REPL command name is reserved: {name:?}"));
         }
         Ok(Self {
             name,
@@ -109,7 +117,7 @@ impl ReplCommand {
         })
     }
 
-    /// The command name, without the leading `/`.
+    /// The command name, without the leading `\`.
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -126,13 +134,10 @@ impl ReplCommand {
     }
 }
 
-/// Split `/name args;` into `(name, args)`. Input starting with `/*` is a SQL
-/// comment, not a command.
+/// Split `\name args;` into `(name, args)`. Built-in commands are handled
+/// before this function is called.
 pub(super) fn parse(input: &str) -> Option<(&str, &str)> {
-    let rest = input.strip_prefix('/')?;
-    if rest.starts_with('*') {
-        return None;
-    }
+    let rest = input.strip_prefix('\\')?;
     let rest = rest.trim_end().trim_end_matches(';').trim_end();
     Some(match rest.split_once(char::is_whitespace) {
         Some((name, args)) => (name, args.trim_start()),
@@ -151,7 +156,7 @@ pub(super) fn help(commands: &[ReplCommand]) -> Option<String> {
         .iter()
         .enumerate()
         .filter(|(i, command)| !commands[i + 1..].iter().any(|c| c.name == command.name))
-        .map(|(_, command)| format!("/{}: {}", command.name, command.description))
+        .map(|(_, command)| format!("\\{}: {}", command.name, command.description))
         .collect();
     (!lines.is_empty()).then(|| lines.join("\n"))
 }
