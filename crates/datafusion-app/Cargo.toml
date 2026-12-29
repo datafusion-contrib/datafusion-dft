@@ -57,7 +57,10 @@ tokio-tungstenite = { features = [
   "rustls-tls-native-roots",
 ], optional = true, workspace = true }
 toml.workspace = true
-tonic = { optional = true, workspace = true }
+tonic = { features = [
+  "tls-aws-lc",
+  "tls-native-roots",
+], optional = true, workspace = true }
 url = { optional = true, workspace = true }
 vortex-datafusion = { optional = true, workspace = true }
 
