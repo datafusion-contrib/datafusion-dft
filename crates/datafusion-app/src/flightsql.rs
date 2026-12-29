@@ -41,7 +41,11 @@ use color_eyre::eyre::{self, Result};
 use std::collections::HashMap;
 use tokio::sync::Mutex;
 use tokio_stream::StreamExt;
-use tonic::{transport::Channel, IntoRequest};
+use tonic::{
+    codegen::http::uri::Scheme,
+    transport::{Channel, ClientTlsConfig, Endpoint},
+    IntoRequest,
+};
 
 use crate::{
     config::FlightSQLConfig,
@@ -84,7 +88,7 @@ impl FlightSQLContext {
     ) -> Result<()> {
         let final_url = cli_url.unwrap_or(self.config.url.clone());
         info!("Connecting to FlightSQL host: {}", final_url);
-        let channel = Channel::from_shared(final_url)?.connect().await;
+        let channel = endpoint(&final_url)?.connect().await;
         match channel {
             Ok(c) => {
                 let mut inner = FlightServiceClient::new(c);
@@ -566,6 +570,77 @@ impl FlightSQLContext {
             Err(DataFusionError::External(
                 "No FlightSQL client configured. Add one in `~/.config/dft/config.toml`".into(),
             ))
+        }
+    }
+}
+
+/// Scheme that Arrow Flight clients use for gRPC with TLS
+const GRPC_TLS_SCHEME: &str = "grpc+tls";
+
+/// Build the endpoint for a FlightSQL URL. `https` and `grpc+tls` use TLS with the root
+/// certificates of the operating system. All other schemes use plaintext.
+fn endpoint(url: &str) -> Result<Endpoint> {
+    // tonic starts TLS only for the `https` scheme
+    let endpoint = match url.split_once("://") {
+        Some((scheme, rest)) if scheme.eq_ignore_ascii_case(GRPC_TLS_SCHEME) => {
+            Channel::from_shared(format!("https://{rest}"))?
+        }
+        _ => Channel::from_shared(url.to_string())?,
+    };
+    if endpoint.uri().scheme() == Some(&Scheme::HTTPS) {
+        Ok(endpoint.tls_config(ClientTlsConfig::new().with_native_roots())?)
+    } else {
+        Ok(endpoint)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::{io::AsyncReadExt, net::TcpListener};
+
+    /// First byte of a TLS handshake record
+    const TLS_HANDSHAKE: u8 = 0x16;
+    /// First byte of the plaintext HTTP/2 preface (`PRI * HTTP/2.0`)
+    const HTTP2_PREFACE: u8 = b'P';
+
+    /// Connects a client to a local listener and returns the first byte that the client sends,
+    /// and the result of the connection. The listener closes the connection after that byte.
+    async fn first_byte(scheme: &str) -> (u8, Result<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("{scheme}://{}", listener.local_addr().unwrap());
+        let ctx = FlightSQLContext::new(FlightSQLConfig::default());
+        let server = async {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            stream.read_u8().await.unwrap()
+        };
+        tokio::join!(server, ctx.create_client(Some(url), None))
+    }
+
+    #[tokio::test]
+    async fn tls_schemes_start_a_tls_handshake() {
+        for scheme in ["https", "HTTPS", "grpc+tls", "GRPC+TLS"] {
+            let (byte, result) = first_byte(scheme).await;
+            assert_eq!(byte, TLS_HANDSHAKE, "{scheme}");
+            assert!(result.is_err(), "{scheme}: handshake was not completed");
+        }
+    }
+
+    #[tokio::test]
+    async fn plaintext_schemes_do_not_use_tls() {
+        for scheme in ["http", "grpc", "grpc+tcp"] {
+            let (byte, _) = first_byte(scheme).await;
+            assert_eq!(byte, HTTP2_PREFACE, "{scheme}");
+        }
+    }
+
+    #[tokio::test]
+    async fn invalid_urls_return_an_error() {
+        for url in ["", " ", "grpc+tls://", "https://", "https://host:notaport"] {
+            let ctx = FlightSQLContext::new(FlightSQLConfig::default());
+            let result = ctx.create_client(Some(url.to_string()), None).await;
+            assert!(result.is_err(), "{url:?}");
+            assert!(ctx.client().lock().await.is_none(), "{url:?}");
         }
     }
 }

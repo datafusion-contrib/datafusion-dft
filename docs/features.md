@@ -367,6 +367,19 @@ The default `url` is `http://localhost:50051`. Configure it in `config.toml`:
 url = "http://myhost:myport"
 ```
 
+The URL scheme selects the transport:
+
+| Scheme | Transport |
+| --- | --- |
+| `https`, `grpc+tls` | TLS, verified with the root certificates of the operating system |
+| `http`, `grpc`, `grpc+tcp` | Plaintext |
+
+```sh
+dft -q -c "SELECT 1" --url "grpc+tls://myhost:443" --header "Authorization: Bearer <token>"
+```
+
+To trust a private certificate authority, set `SSL_CERT_FILE` to the path of its PEM file.
+
 ### Deltalake (`--features=deltalake`)
 
 Register deltalake tables.  For example:
